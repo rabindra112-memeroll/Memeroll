@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Upload a meme - MemeRoll</title>
+  <meta name="theme-color" content="#16120f">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="index.html">MemeRoll</a>
+    <nav id="nav" class="nav"></nav>
+  </header>
+
+  <main class="narrow">
+    <h1>Upload a meme</h1>
+    <form id="form" class="form">
+      <label>Anime
+        <select id="anime" required></select>
+      </label>
+      <label>Tags (separate with commas, up to 5)
+        <input id="tags" type="text" maxlength="100" placeholder="funny, relatable">
+      </label>
+      <label>Image or GIF (JPG, PNG, WEBP or GIF, max 8 MB)
+        <input id="file" type="file" accept="image/jpeg,image/png,image/webp,image/gif" required>
+      </label>
+      <label class="check">
+        <input id="ok" type="checkbox" required>
+        <span>I made this meme or have the right to share it. It has no adult, hateful or harmful content.</span>
+      </label>
+      <button id="go" class="btn" type="submit">Upload</button>
+      <p id="msg" class="note" role="status"></p>
+    </form>
+  </main>
+
+  <script src="app.js"></script>
+  <script type="module">
+    import { sb, getUser, initNav } from "./auth.js";
+    initNav();
+    const $ = function (id) { return document.getElementById(id); };
+    const say = function (text) { $("msg").textContent = text; };
+    const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
+
+    const user = await getUser();
+    if (!user) {
+      location.replace("login.html?next=upload.html");
+    } else {
+      // Fill the anime drop-down
+      const list = await db("anime?select=id,title&order=title.asc");
+      $("anime").replaceChildren.apply($("anime"), list.map(function (a) {
+        return el("option", { value: a.id, textContent: a.title });
+      }));
+
+      $("form").onsubmit = async function (e) {
+        e.preventDefault();
+        const file = $("file").files[0];
+        if (!file || !EXT[file.type]) { say("Please choose a JPG, PNG, WEBP or GIF file."); return; }
+        if (file.size > 8 * 1024 * 1024) { say("This file is too big. The limit is 8 MB."); return; }
+
+        $("go").disabled = true;
+        say("Uploading...");
+        // Files go into a folder named after the user's id (database rules require this)
+        const path = user.id + "/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + "." + EXT[file.type];
+        const up = await sb.storage.from("memes").upload(path, file, { contentType: file.type });
+        if (up.error) { $("go").disabled = false; say("Upload failed: " + up.error.message); return; }
+
+        const url = sb.storage.from("memes").getPublicUrl(path).data.publicUrl;
+        const tags = $("tags").value.split(",")
+          .map(function (t) { return t.trim().toLowerCase().slice(0, 30); })
+          .filter(Boolean).slice(0, 5);
+        // New memes are always "pending" until the admin approves them
+        const ins = await sb.from("memes").insert({
+          anime_id: Number($("anime").value),
+          file_url: url,
+          file_type: file.type === "image/gif" ? "gif" : "image",
+          tags: tags,
+          uploader_id: user.id
+        });
+        $("go").disabled = false;
+        if (ins.error) { say("Could not save the meme: " + ins.error.message); return; }
+        $("form").reset();
+        say("Thanks! Your meme is waiting for approval.");
+      };
+    }
+  </script>
+</body>
+</html>

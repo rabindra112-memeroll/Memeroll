@@ -21,9 +21,9 @@ a { color: inherit; text-decoration: none; }
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   padding: 10px 14px; background: var(--bg); border-bottom: 1px solid var(--line);
 }
-.logo { font-weight: 800; font-size: 1.5rem; letter-spacing: -0.03em; color: var(--orange); }
+.logo { margin-right: auto; font-weight: 800; font-size: 1.5rem; letter-spacing: -0.03em; color: var(--orange); }
 #search {
-  flex: 1 1 220px; min-width: 0; padding: 11px 16px; border-radius: 999px;
+  flex: 1 1 100%; min-width: 0; padding: 11px 16px; border-radius: 999px;
   border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit;
 }
 #search::placeholder { color: var(--muted); }
@@ -59,3 +59,20 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px 14px 40px; }
 }
 .meme .btn { display: block; border-radius: 0; text-align: center; }
 .empty { text-align: center; padding: 40px 10px; }
+
+/* Top-right menu (Log in / Upload / Log out) */
+.nav { display: flex; gap: 16px; align-items: center; font-weight: 600; }
+.nav a { color: var(--text); }
+
+/* Login + upload forms */
+.narrow { max-width: 480px; }
+.narrow h1 { font-size: 1.5rem; margin: 4px 0 16px; }
+.form { display: grid; gap: 14px; }
+.form label { display: grid; gap: 6px; color: var(--muted); font-size: 0.95rem; }
+.form input:not([type="checkbox"]), .form select {
+  padding: 11px 12px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--card); color: var(--text); font: inherit; width: 100%;
+}
+.form .check { display: flex; gap: 10px; align-items: flex-start; }
+.form .check input { margin-top: 4px; accent-color: var(--orange); }
+.btn:disabled { opacity: 0.6; cursor: wait; }

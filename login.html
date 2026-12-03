@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log in - MemeRoll</title>
+  <meta name="theme-color" content="#16120f">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="index.html">MemeRoll</a>
+  </header>
+
+  <main class="narrow">
+    <h1 id="title">Log in</h1>
+    <form id="form" class="form">
+      <label>Email
+        <input id="email" type="email" required autocomplete="email">
+      </label>
+      <label>Password (at least 8 characters)
+        <input id="pass" type="password" required minlength="8" autocomplete="current-password">
+      </label>
+      <button id="go" class="btn" type="submit">Log in</button>
+      <p id="msg" class="note" role="status"></p>
+    </form>
+    <p class="note"><span id="switchtext">New here?</span> <a id="switch" href="#" style="color:var(--orange)">Create an account</a></p>
+  </main>
+
+  <script src="app.js"></script>
+  <script type="module">
+    import { sb, getUser } from "./auth.js";
+
+    // After login, go back to the page the user came from (only our own pages)
+    const raw = new URLSearchParams(location.search).get("next") || "";
+    const next = /^[a-z0-9_-]+\.html$/i.test(raw) ? raw : "index.html";
+    const $ = function (id) { return document.getElementById(id); };
+    let signup = false;
+
+    if (await getUser()) location.replace(next);
+
+    // Switch between "Log in" and "Sign up"
+    $("switch").onclick = function (e) {
+      e.preventDefault();
+      signup = !signup;
+      $("title").textContent = signup ? "Create an account" : "Log in";
+      $("go").textContent = signup ? "Sign up" : "Log in";
+      $("switchtext").textContent = signup ? "Already have an account?" : "New here?";
+      $("switch").textContent = signup ? "Log in" : "Create an account";
+      $("pass").autocomplete = signup ? "new-password" : "current-password";
+      $("msg").textContent = "";
+    };
+
+    $("form").onsubmit = async function (e) {
+      e.preventDefault();
+      $("go").disabled = true;
+      $("msg").textContent = "Please wait...";
+      const creds = { email: $("email").value.trim(), password: $("pass").value };
+      const res = signup ? await sb.auth.signUp(creds) : await sb.auth.signInWithPassword(creds);
+      $("go").disabled = false;
+      if (res.error) { $("msg").textContent = res.error.message; return; }
+      if (!res.data.session) {
+        $("msg").textContent = "Account created. Please log in now.";
+        return;
+      }
+      location.replace(next);
+    };
+  </script>
+</body>
+</html>

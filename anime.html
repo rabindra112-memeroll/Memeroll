@@ -10,6 +10,7 @@
 <body>
   <header class="top">
     <a class="logo" href="index.html">MemeRoll</a>
+    <nav id="nav" class="nav"></nav>
   </header>
 
   <main>
@@ -60,6 +61,10 @@
         note.textContent = "Couldn\u2019t load memes. Check your internet and refresh the page.";
       }
     })();
+  </script>
+  <script type="module">
+    import { initNav } from "./auth.js";
+    initNav();
   </script>
 </body>
 </html>

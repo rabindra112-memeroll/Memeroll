@@ -11,6 +11,7 @@
 <body>
   <header class="top">
     <a class="logo" href="index.html">MemeRoll</a>
+    <nav id="nav" class="nav"></nav>
     <input id="search" type="search" placeholder="Search anime" autocomplete="off" aria-label="Anime search">
   </header>
 
@@ -52,10 +53,6 @@
           q ? "We couldn\u2019t find \u201C" + q + "\u201D yet." : "No anime yet.";
       }
 
-      document.getElementById("req").onclick = function () {
-        document.getElementById("reqmsg").textContent =
-          "Requests are coming soon. Check back later!";
-      };
 
       try {
         list = await db("anime?select=id,title,poster_url&order=title.asc");
@@ -66,6 +63,22 @@
       }
       box.addEventListener("input", draw);
     })();
+  </script>
+  <script type="module">
+    import { sb, getUser, initNav } from "./auth.js";
+    initNav();
+
+    // "Request this anime": saves the search text as a request (login needed)
+    document.getElementById("req").onclick = async function () {
+      const msg = document.getElementById("reqmsg");
+      const title = document.getElementById("search").value.trim();
+      if (title.length < 2) { msg.textContent = "Type the anime name in the search box first."; return; }
+      const user = await getUser();
+      if (!user) { location.href = "login.html?next=index.html"; return; }
+      msg.textContent = "Sending...";
+      const res = await sb.from("anime_requests").insert({ title: title.slice(0, 100), requested_by: user.id });
+      msg.textContent = res.error ? "Could not send: " + res.error.message : "Request sent. Thank you!";
+    };
   </script>
 </body>
 </html>
