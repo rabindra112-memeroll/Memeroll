@@ -13,9 +13,9 @@
   </header>
 
   <main>
-    <a class="back" href="index.html">Saare anime</a>
+    <a class="back" href="index.html">All anime</a>
     <div id="hero" class="hero"></div>
-    <p id="note" class="note">Memes load ho rahe hain...</p>
+    <p id="note" class="note">Loading memes...</p>
     <div id="memes" class="memes"></div>
   </main>
 
@@ -31,7 +31,7 @@
 
       try {
         const found = await db("anime?id=eq." + id + "&select=id,title,poster_url");
-        if (!found.length) { note.textContent = "Ye anime nahi mila."; return; }
+        if (!found.length) { note.textContent = "Anime not found."; return; }
         const anime = found[0];
         document.title = anime.title + " memes - MemeRoll";
         hero.replaceChildren(
@@ -43,7 +43,7 @@
         const rows = await db("memes?anime_id=eq." + id +
           "&status=eq.approved&select=id,file_url,file_type&order=created_at.desc");
         if (!rows.length) {
-          note.textContent = "Is anime ke abhi koi memes nahi hain. Upload ka option jald aayega.";
+          note.textContent = "No memes for this anime yet. Uploads are coming soon.";
           return;
         }
         note.hidden = true;
@@ -57,7 +57,7 @@
           ]);
         }));
       } catch (e) {
-        note.textContent = "Memes load nahi hue. Internet check karo aur page refresh karo.";
+        note.textContent = "Couldn\u2019t load memes. Check your internet and refresh the page.";
       }
     })();
   </script>

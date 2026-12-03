@@ -4,18 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MemeRoll - Anime memes</title>
-  <meta name="description" content="Har anime ke alag memes, GIFs aur edits. Dekho aur download karo.">
+  <meta name="description" content="Memes, GIFs and edits for every anime. Browse and download.">
   <meta name="theme-color" content="#16120f">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="top">
     <a class="logo" href="index.html">MemeRoll</a>
-    <input id="search" type="search" placeholder="Anime ka naam likho" autocomplete="off" aria-label="Anime search">
+    <input id="search" type="search" placeholder="Search anime" autocomplete="off" aria-label="Anime search">
   </header>
 
   <main>
-    <p id="note" class="note">Anime load ho rahe hain...</p>
+    <p id="note" class="note">Loading anime...</p>
     <div id="grid" class="grid"></div>
 
     <!-- Search mein kuch na mile to ye dikhta hai -->
@@ -49,12 +49,12 @@
         }));
         none.hidden = shown.length > 0;
         document.getElementById("missing").textContent =
-          q ? "\u201C" + q + "\u201D abhi nahi mila." : "Abhi koi anime nahi hai.";
+          q ? "We couldn\u2019t find \u201C" + q + "\u201D yet." : "No anime yet.";
       }
 
       document.getElementById("req").onclick = function () {
         document.getElementById("reqmsg").textContent =
-          "Request ka option agle phase mein chalu hoga. Tab tak wapas aate rehna!";
+          "Requests are coming soon. Check back later!";
       };
 
       try {
@@ -62,7 +62,7 @@
         note.hidden = true;
         draw();
       } catch (e) {
-        note.textContent = "Anime list load nahi hui. Internet check karo aur page refresh karo.";
+        note.textContent = "Couldn\u2019t load the anime list. Check your internet and refresh the page.";
       }
       box.addEventListener("input", draw);
     })();
