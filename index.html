@@ -2,29 +2,70 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <!-- Ye line site ko phone ki screen ke hisaab se fit karti hai -->
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MemeRoll</title>
-  <style>
-    /* Dark background, orange heading, sab kuch beech mein */
-    body {
-      margin: 0;
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #121212;
-      color: #ffffff;
-      font-family: system-ui, sans-serif;
-      text-align: center;
-    }
-    h1 { color: #ff7a00; font-size: 2.5rem; margin: 0 0 8px; }
-  </style>
+  <title>MemeRoll - Anime memes</title>
+  <meta name="description" content="Har anime ke alag memes, GIFs aur edits. Dekho aur download karo.">
+  <meta name="theme-color" content="#16120f">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div>
-    <h1>MemeRoll</h1>
-    <p>Anime memes - coming soon!</p>
-  </div>
+  <header class="top">
+    <a class="logo" href="index.html">MemeRoll</a>
+    <input id="search" type="search" placeholder="Anime ka naam likho" autocomplete="off" aria-label="Anime search">
+  </header>
+
+  <main>
+    <p id="note" class="note">Anime load ho rahe hain...</p>
+    <div id="grid" class="grid"></div>
+
+    <!-- Search mein kuch na mile to ye dikhta hai -->
+    <div id="none" class="empty" hidden>
+      <p id="missing"></p>
+      <button id="req" class="btn" type="button">Request this anime</button>
+      <p id="reqmsg" class="note"></p>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script>
+    (async function () {
+      const grid = document.getElementById("grid");
+      const note = document.getElementById("note");
+      const none = document.getElementById("none");
+      const box = document.getElementById("search");
+      let list = [];
+
+      // Search box ke hisaab se cards dobara banao (live filter)
+      function draw() {
+        const q = box.value.trim();
+        const shown = list.filter(function (a) {
+          return a.title.toLowerCase().includes(q.toLowerCase());
+        });
+        grid.replaceChildren.apply(grid, shown.map(function (a) {
+          return el("a", { className: "card", href: "anime.html?id=" + a.id }, [
+            el("img", { src: a.poster_url || "", alt: a.title, loading: "lazy" }),
+            el("span", { textContent: a.title })
+          ]);
+        }));
+        none.hidden = shown.length > 0;
+        document.getElementById("missing").textContent =
+          q ? "\u201C" + q + "\u201D abhi nahi mila." : "Abhi koi anime nahi hai.";
+      }
+
+      document.getElementById("req").onclick = function () {
+        document.getElementById("reqmsg").textContent =
+          "Request ka option agle phase mein chalu hoga. Tab tak wapas aate rehna!";
+      };
+
+      try {
+        list = await db("anime?select=id,title,poster_url&order=title.asc");
+        note.hidden = true;
+        draw();
+      } catch (e) {
+        note.textContent = "Anime list load nahi hui. Internet check karo aur page refresh karo.";
+      }
+      box.addEventListener("input", draw);
+    })();
+  </script>
 </body>
 </html>

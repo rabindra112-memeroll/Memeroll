@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Anime memes - MemeRoll</title>
+  <meta name="theme-color" content="#16120f">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="index.html">MemeRoll</a>
+  </header>
+
+  <main>
+    <a class="back" href="index.html">Saare anime</a>
+    <div id="hero" class="hero"></div>
+    <p id="note" class="note">Memes load ho rahe hain...</p>
+    <div id="memes" class="memes"></div>
+  </main>
+
+  <script src="app.js"></script>
+  <script>
+    (async function () {
+      // Address mein ?id=5 jaisa number se pata chalta hai kaunsa anime hai
+      const id = Number(new URLSearchParams(location.search).get("id"));
+      const hero = document.getElementById("hero");
+      const note = document.getElementById("note");
+      const memes = document.getElementById("memes");
+      if (!id) { location.replace("index.html"); return; }
+
+      try {
+        const found = await db("anime?id=eq." + id + "&select=id,title,poster_url");
+        if (!found.length) { note.textContent = "Ye anime nahi mila."; return; }
+        const anime = found[0];
+        document.title = anime.title + " memes - MemeRoll";
+        hero.replaceChildren(
+          el("img", { src: anime.poster_url || "", alt: "" }),
+          el("h1", { textContent: anime.title })
+        );
+
+        // Sirf approved memes aate hain (database ka security lock yahi karta hai)
+        const rows = await db("memes?anime_id=eq." + id +
+          "&status=eq.approved&select=id,file_url,file_type&order=created_at.desc");
+        if (!rows.length) {
+          note.textContent = "Is anime ke abhi koi memes nahi hain. Upload ka option jald aayega.";
+          return;
+        }
+        note.hidden = true;
+        memes.replaceChildren.apply(memes, rows.map(function (m) {
+          const media = m.file_type === "video"
+            ? el("video", { src: m.file_url, controls: true, playsInline: true, preload: "metadata" })
+            : el("img", { src: m.file_url, alt: "Meme", loading: "lazy" });
+          return el("div", { className: "meme" }, [
+            media,
+            el("a", { className: "btn", href: downloadUrl(m), textContent: "Download" })
+          ]);
+        }));
+      } catch (e) {
+        note.textContent = "Memes load nahi hue. Internet check karo aur page refresh karo.";
+      }
+    })();
+  </script>
+</body>
+</html>

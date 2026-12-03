@@ -1,0 +1,61 @@
+/* MemeRoll styles: dark theme + orange accent, phone-first */
+:root {
+  --bg: #16120f;      /* page ka background */
+  --card: #221c18;    /* cards aur search box */
+  --line: #352c26;    /* patli lines */
+  --text: #f4ede7;
+  --muted: #a89d94;
+  --orange: #ff7a1a;  /* accent colour */
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+
+/* Upar ki bar: logo + search */
+.top {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 10px 14px; background: var(--bg); border-bottom: 1px solid var(--line);
+}
+.logo { font-weight: 800; font-size: 1.5rem; letter-spacing: -0.03em; color: var(--orange); }
+#search {
+  flex: 1 1 220px; min-width: 0; padding: 11px 16px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--card); color: var(--text); font: inherit;
+}
+#search::placeholder { color: var(--muted); }
+main { max-width: 1100px; margin: 0 auto; padding: 16px 14px 40px; }
+.note { color: var(--muted); }
+
+/* Home: anime cards (phone par 2 column) */
+.grid { display: grid; gap: 14px; grid-template-columns: repeat(2, 1fr); }
+@media (min-width: 600px) { .grid { grid-template-columns: repeat(4, 1fr); } }
+@media (min-width: 900px) { .grid { grid-template-columns: repeat(6, 1fr); } }
+.card img {
+  display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: cover;
+  border-radius: 8px; background: var(--card);
+}
+.card span {
+  margin-top: 6px; font-weight: 600; font-size: 0.92rem;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* Anime page: upar poster + naam, neeche memes */
+.hero { display: flex; gap: 14px; align-items: center; margin-bottom: 18px; }
+.hero img { width: 84px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8px; background: var(--card); }
+.hero h1 { margin: 0; font-size: 1.4rem; line-height: 1.2; }
+.back { display: inline-block; margin-bottom: 12px; color: var(--muted); }
+.memes { column-count: 2; column-gap: 12px; }
+@media (min-width: 700px) { .memes { column-count: 3; } }
+.meme { break-inside: avoid; margin-bottom: 12px; background: var(--card); border-radius: 10px; overflow: hidden; }
+.meme img, .meme video { display: block; width: 100%; height: auto; }
+
+.btn {
+  display: inline-block; padding: 10px 16px; border: 0; border-radius: 8px;
+  background: var(--orange); color: #1a0e03; font: inherit; font-weight: 700; cursor: pointer;
+}
+.meme .btn { display: block; border-radius: 0; text-align: center; }
+.empty { text-align: center; padding: 40px 10px; }
