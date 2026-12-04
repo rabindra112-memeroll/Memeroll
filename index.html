@@ -8,16 +8,27 @@
   <meta name="theme-color" content="#16120f">
   <link rel="stylesheet" href="style.css">
   <style>
-    /* Home page sections (recent memes, top memes, anime list) */
-    section { margin-bottom: 30px; }
+    /* Tabs: Recent | Top | All anime */
+    .tabs {
+      display: flex; gap: 4px; margin: 0 0 18px; overflow-x: auto;
+      border-bottom: 1px solid var(--line);
+    }
+    .tabs button {
+      border: 0; background: transparent; color: var(--muted);
+      font: inherit; font-weight: 600; padding: 10px 12px; cursor: pointer;
+      border-bottom: 2px solid transparent; white-space: nowrap;
+    }
+    .tabs button.on { color: var(--text); border-bottom-color: var(--orange); }
+
+    /* Rows of memes */
     section h2 { font-size: 1.05rem; margin: 0 0 10px; }
     .small { font-size: 0.82rem; margin: 12px 0 8px; }
     .rail {
-      display: grid; grid-auto-flow: column; grid-auto-columns: 46%;
+      display: grid; grid-auto-flow: column; grid-auto-columns: 42%;
       gap: 10px; overflow-x: auto; padding-bottom: 6px;
       scroll-snap-type: x mandatory;
     }
-    @media (min-width: 600px) { .rail { grid-auto-columns: 22%; } }
+    @media (min-width: 600px) { .rail { grid-auto-columns: 20%; } }
     .rail a.meme { scroll-snap-align: start; margin: 0; }
     a.meme { display: block; }
     a.meme .meta {
@@ -41,24 +52,30 @@
   <main>
     <p id="note" class="note">Loading...</p>
 
+    <!-- Tab bar: only one section is visible at a time -->
+    <div id="tabs" class="tabs" hidden>
+      <button class="tab on" type="button" data-tab="recent">Recent</button>
+      <button class="tab" type="button" data-tab="top">Top</button>
+      <button class="tab" type="button" data-tab="anime">All anime</button>
+    </div>
+
     <!-- 1. Latest uploads -->
     <section id="sec-recent" hidden>
-      <h2>Recent memes</h2>
       <div id="recent" class="memes"></div>
+      <p id="recentempty" class="note" hidden>No memes yet.</p>
     </section>
 
     <!-- 2. Best of both counters -->
     <section id="sec-top" hidden>
-      <h2>Top memes</h2>
       <p class="note small">Most liked</p>
       <div id="topliked" class="rail"></div>
       <p class="note small">Most downloaded</p>
       <div id="topdown" class="rail"></div>
+      <p id="topempty" class="note" hidden>No memes yet.</p>
     </section>
 
     <!-- 3. Every anime, with its totals -->
     <section id="sec-anime" hidden>
-      <h2>All anime</h2>
       <div id="grid" class="grid"></div>
     </section>
 
@@ -77,12 +94,28 @@
       const note = document.getElementById("note");
       const none = document.getElementById("none");
       const box = document.getElementById("search");
+      const tabs = document.getElementById("tabs");
       const secRecent = document.getElementById("sec-recent");
       const secTop = document.getElementById("sec-top");
       const secAnime = document.getElementById("sec-anime");
       let list = [];   // anime rows
       let stats = {};  // anime id -> { meme_count, likes, downloads }
       const titles = {};
+
+      // Show one tab, hide the other two
+      function showTab(name) {
+        tabs.querySelectorAll(".tab").forEach(function (b) {
+          b.classList.toggle("on", b.dataset.tab === name);
+        });
+        secRecent.hidden = name !== "recent";
+        secTop.hidden = name !== "top";
+        secAnime.hidden = name !== "anime";
+      }
+
+      tabs.onclick = function (e) {
+        const b = e.target.closest(".tab");
+        if (b) showTab(b.dataset.tab);
+      };
 
       // One anime card, with its totals under the name
       function animeCard(a) {
@@ -93,7 +126,7 @@
           el("span", {
             className: "stats",
             textContent: s.meme_count + (s.meme_count === 1 ? " meme" : " memes") +
-              " \u00B7 \u2665 " + s.likes + " \u00B7 \u2B07 " + s.downloads
+              " \u00B7 \u2665 " + s.likes + " \u00B7 \u2193 " + s.downloads
           })
         ]);
       }
@@ -109,10 +142,8 @@
         document.getElementById("missing").textContent =
           q ? "We couldn\u2019t find \u201C" + box.value.trim() + "\u201D yet." : "No anime yet.";
 
-        // While searching, only the anime list matters
-        secRecent.hidden = true;
-        secTop.hidden = true;
-        secAnime.hidden = false;
+        // Typing in the search box jumps to the anime list
+        if (q) showTab("anime");
       }
 
       // One meme card for the home page
@@ -125,7 +156,7 @@
           el("div", { className: "meta" }, [
             el("b", { textContent: titles[m.anime_id] || "Anime" }),
             el("span", {
-              textContent: "\u2665 " + (m.like_count || 0) + " \u00B7 \u2B07 " + (m.download_count || 0)
+              textContent: "\u2665 " + (m.like_count || 0) + " \u00B7 \u2193 " + (m.download_count || 0)
             })
           ])
         ]);
@@ -158,23 +189,27 @@
         if (recent.length) {
           document.getElementById("recent").replaceChildren.apply(
             document.getElementById("recent"), recent.map(memeCard));
-          secRecent.hidden = false;
+        } else {
+          document.getElementById("recentempty").hidden = false;
         }
+
         if (liked.length) {
           document.getElementById("topliked").replaceChildren.apply(
             document.getElementById("topliked"), liked.map(memeCard));
           document.getElementById("topdown").replaceChildren.apply(
             document.getElementById("topdown"), down.map(memeCard));
-          secTop.hidden = false;
+        } else {
+          document.getElementById("topempty").hidden = false;
         }
-        secAnime.hidden = false;
       }
 
       try {
         list = await db("anime?select=id,title,poster_url&order=title.asc");
         list.forEach(function (a) { titles[a.id] = a.title; });
         note.hidden = true;
+        tabs.hidden = false;
         draw();
+        showTab("recent");
         await loadHome();
       } catch (e) {
         note.textContent = "Couldn\u2019t load the anime list. Check your internet and refresh the page.";
@@ -199,4 +234,4 @@
     };
   </script>
 </body>
-</html>
+      </html>
