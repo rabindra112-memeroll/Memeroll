@@ -7,6 +7,29 @@
   <meta name="description" content="Memes, GIFs and edits for every anime. Browse and download.">
   <meta name="theme-color" content="#16120f">
   <link rel="stylesheet" href="style.css">
+  <style>
+    /* Home page sections (recent memes, top memes, anime list) */
+    section { margin-bottom: 30px; }
+    section h2 { font-size: 1.05rem; margin: 0 0 10px; }
+    .small { font-size: 0.82rem; margin: 12px 0 8px; }
+    .rail {
+      display: grid; grid-auto-flow: column; grid-auto-columns: 46%;
+      gap: 10px; overflow-x: auto; padding-bottom: 6px;
+      scroll-snap-type: x mandatory;
+    }
+    @media (min-width: 600px) { .rail { grid-auto-columns: 22%; } }
+    .rail a.meme { scroll-snap-align: start; margin: 0; }
+    a.meme { display: block; }
+    a.meme .meta {
+      display: flex; flex-direction: column; gap: 2px;
+      padding: 7px 9px; font-size: 0.78rem; color: var(--muted);
+    }
+    a.meme .meta b { color: var(--text); font-weight: 600; font-size: 0.82rem; }
+    .card .stats {
+      font-weight: 500; font-size: 0.74rem; color: var(--muted);
+      -webkit-line-clamp: 1; margin-top: 2px;
+    }
+  </style>
 </head>
 <body>
   <header class="top">
@@ -16,8 +39,28 @@
   </header>
 
   <main>
-    <p id="note" class="note">Loading anime...</p>
-    <div id="grid" class="grid"></div>
+    <p id="note" class="note">Loading...</p>
+
+    <!-- 1. Latest uploads -->
+    <section id="sec-recent" hidden>
+      <h2>Recent memes</h2>
+      <div id="recent" class="memes"></div>
+    </section>
+
+    <!-- 2. Best of both counters -->
+    <section id="sec-top" hidden>
+      <h2>Top memes</h2>
+      <p class="note small">Most liked</p>
+      <div id="topliked" class="rail"></div>
+      <p class="note small">Most downloaded</p>
+      <div id="topdown" class="rail"></div>
+    </section>
+
+    <!-- 3. Every anime, with its totals -->
+    <section id="sec-anime" hidden>
+      <h2>All anime</h2>
+      <div id="grid" class="grid"></div>
+    </section>
 
     <!-- Search mein kuch na mile to ye dikhta hai -->
     <div id="none" class="empty" hidden>
@@ -34,30 +77,105 @@
       const note = document.getElementById("note");
       const none = document.getElementById("none");
       const box = document.getElementById("search");
-      let list = [];
+      const secRecent = document.getElementById("sec-recent");
+      const secTop = document.getElementById("sec-top");
+      const secAnime = document.getElementById("sec-anime");
+      let list = [];   // anime rows
+      let stats = {};  // anime id -> { meme_count, likes, downloads }
+      const titles = {};
+
+      // One anime card, with its totals under the name
+      function animeCard(a) {
+        const s = stats[a.id] || { meme_count: 0, likes: 0, downloads: 0 };
+        return el("a", { className: "card", href: "anime.html?id=" + a.id }, [
+          el("img", { src: a.poster_url || "", alt: a.title, loading: "lazy" }),
+          el("span", { textContent: a.title }),
+          el("span", {
+            className: "stats",
+            textContent: s.meme_count + (s.meme_count === 1 ? " meme" : " memes") +
+              " \u00B7 \u2665 " + s.likes + " \u00B7 \u2B07 " + s.downloads
+          })
+        ]);
+      }
 
       // Search box ke hisaab se cards dobara banao (live filter)
       function draw() {
-        const q = box.value.trim();
-        const shown = list.filter(function (a) {
-          return a.title.toLowerCase().includes(q.toLowerCase());
-        });
-        grid.replaceChildren.apply(grid, shown.map(function (a) {
-          return el("a", { className: "card", href: "anime.html?id=" + a.id }, [
-            el("img", { src: a.poster_url || "", alt: a.title, loading: "lazy" }),
-            el("span", { textContent: a.title })
-          ]);
-        }));
+        const q = box.value.trim().toLowerCase();
+        const shown = q
+          ? list.filter(function (a) { return a.title.toLowerCase().includes(q); })
+          : list;
+        grid.replaceChildren.apply(grid, shown.map(animeCard));
         none.hidden = shown.length > 0;
         document.getElementById("missing").textContent =
-          q ? "We couldn\u2019t find \u201C" + q + "\u201D yet." : "No anime yet.";
+          q ? "We couldn\u2019t find \u201C" + box.value.trim() + "\u201D yet." : "No anime yet.";
+
+        // While searching, only the anime list matters
+        secRecent.hidden = true;
+        secTop.hidden = true;
+        secAnime.hidden = false;
       }
 
+      // One meme card for the home page
+      function memeCard(m) {
+        const media = m.file_type === "video"
+          ? el("video", { src: m.file_url, muted: true, playsInline: true, preload: "metadata" })
+          : el("img", { src: m.file_url, alt: "Meme", loading: "lazy" });
+        return el("a", { className: "meme", href: "anime.html?id=" + m.anime_id }, [
+          media,
+          el("div", { className: "meta" }, [
+            el("b", { textContent: titles[m.anime_id] || "Anime" }),
+            el("span", {
+              textContent: "\u2665 " + (m.like_count || 0) + " \u00B7 \u2B07 " + (m.download_count || 0)
+            })
+          ])
+        ]);
+      }
+
+      // Load the three sections
+      async function loadHome() {
+        // Totals per anime (view). If it is missing, count from the memes.
+        try {
+          const s = await db("anime_stats?select=anime_id,meme_count,likes,downloads");
+          s.forEach(function (row) { stats[row.anime_id] = row; });
+        } catch (e) {
+          const all = await db("memes?status=eq.approved&select=anime_id,like_count,download_count");
+          all.forEach(function (m) {
+            const s = stats[m.anime_id] || { meme_count: 0, likes: 0, downloads: 0 };
+            s.meme_count += 1;
+            s.likes += m.like_count || 0;
+            s.downloads += m.download_count || 0;
+            stats[m.anime_id] = s;
+          });
+        }
+
+        const fields = "id,anime_id,file_url,file_type,like_count,download_count";
+        const [recent, liked, down] = await Promise.all([
+          db("memes?status=eq.approved&select=" + fields + "&order=created_at.desc&limit=12"),
+          db("memes?status=eq.approved&select=" + fields + "&order=like_count.desc,created_at.desc&limit=8"),
+          db("memes?status=eq.approved&select=" + fields + "&order=download_count.desc,created_at.desc&limit=8")
+        ]);
+
+        if (recent.length) {
+          document.getElementById("recent").replaceChildren.apply(
+            document.getElementById("recent"), recent.map(memeCard));
+          secRecent.hidden = false;
+        }
+        if (liked.length) {
+          document.getElementById("topliked").replaceChildren.apply(
+            document.getElementById("topliked"), liked.map(memeCard));
+          document.getElementById("topdown").replaceChildren.apply(
+            document.getElementById("topdown"), down.map(memeCard));
+          secTop.hidden = false;
+        }
+        secAnime.hidden = false;
+      }
 
       try {
         list = await db("anime?select=id,title,poster_url&order=title.asc");
+        list.forEach(function (a) { titles[a.id] = a.title; });
         note.hidden = true;
         draw();
+        await loadHome();
       } catch (e) {
         note.textContent = "Couldn\u2019t load the anime list. Check your internet and refresh the page.";
       }
