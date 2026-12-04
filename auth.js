@@ -10,7 +10,13 @@ export async function getUser() {
   return data.session ? data.session.user : null;
 }
 
-// Fills the top-right menu: "Log in", or "Upload" + "Log out"
+// True only when the logged-in user is in the admins table
+export async function isAdmin() {
+  const { data, error } = await sb.rpc("is_admin");
+  return !error && data === true;
+}
+
+// Fills the top-right menu: "Log in", or Admin + Upload + Log out
 export async function initNav() {
   const nav = document.getElementById("nav");
   if (!nav) return;
@@ -25,5 +31,11 @@ export async function initNav() {
     await sb.auth.signOut();
     location.reload();
   };
-  nav.replaceChildren(el("a", { href: "upload.html", textContent: "Upload" }), out);
-}
+  const links = [];
+  if (await isAdmin()) {
+    links.push(el("a", { href: "admin.html", textContent: "Admin" }));
+  }
+  links.push(el("a", { href: "upload.html", textContent: "Upload" }));
+  links.push(out);
+  nav.replaceChildren.apply(nav, links);
+      }
