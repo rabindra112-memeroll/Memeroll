@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Anime memes - MemeRoll</title>
+  <meta name="description" content="Browse and download memes for this anime on MemeRoll.">
   <meta name="theme-color" content="#16120f">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -20,51 +21,128 @@
     <div id="memes" class="memes"></div>
   </main>
 
-  <script src="app.js"></script>
-  <script>
-    (async function () {
-      // Address mein ?id=5 jaisa number se pata chalta hai kaunsa anime hai
-      const id = Number(new URLSearchParams(location.search).get("id"));
-      const hero = document.getElementById("hero");
-      const note = document.getElementById("note");
-      const memes = document.getElementById("memes");
-      if (!id) { location.replace("index.html"); return; }
+  <!-- Report popup: opens when a visitor taps Report on a meme -->
+  <dialog id="report" class="reportbox">
+    <h2>Report this meme</h2>
+    <div class="form">
+      <label>Reason
+        <select id="reason">
+          <option value="">Choose a reason</option>
+          <option value="copyright">Copyright</option>
+          <option value="adult">Adult content</option>
+          <option value="hateful">Hateful content</option>
+          <option value="spam">Spam</option>
+          <option value="other">Other</option>
+        </select>
+      </label>
+      <label>Details (optional, max 500 characters)
+        <textarea id="details" rows="3" maxlength="500"></textarea>
+      </label>
+      <p id="rmsg" class="note" role="status"></p>
+      <div class="dlgrow">
+        <button id="rcancel" class="btn grey" type="button">Cancel</button>
+        <button id="rsend" class="btn" type="button">Send report</button>
+      </div>
+    </div>
+  </dialog>
 
+  <script src="app.js"></script>
+  <script type="module">
+    import { sb, getUser, initNav } from "./auth.js";
+    initNav();
+
+    const id = Number(new URLSearchParams(location.search).get("id"));
+    const hero = document.getElementById("hero");
+    const note = document.getElementById("note");
+    const memes = document.getElementById("memes");
+    const dlg = document.getElementById("report");
+    const rmsg = document.getElementById("rmsg");
+    const user = await getUser();
+    let current = null; // the meme being reported
+
+    // Open the popup, or send a guest to the login page first
+    function askReport(m) {
+      if (!user) {
+        location.href = "login.html?next=" + encodeURIComponent("anime.html?id=" + id);
+        return;
+      }
+      current = m;
+      document.getElementById("reason").value = "";
+      document.getElementById("details").value = "";
+      rmsg.textContent = "";
+      dlg.showModal();
+    }
+
+    document.getElementById("rcancel").onclick = function () { dlg.close(); };
+
+    document.getElementById("rsend").onclick = async function () {
+      const reason = document.getElementById("reason").value;
+      const details = document.getElementById("details").value.trim();
+      if (!reason) { rmsg.textContent = "Please choose a reason."; return; }
+      const btn = this;
+      btn.disabled = true;
+      rmsg.textContent = "Sending...";
+      const res = await sb.from("reports").insert({
+        meme_id: current.id,
+        reason: reason,
+        details: details || null
+      });
+      btn.disabled = false;
+      if (res.error) {
+        if (res.error.code === "23505") {
+          rmsg.textContent = "You have already reported this meme.";
+        } else if (/too many|limit|rate/i.test(res.error.message)) {
+          rmsg.textContent = "Too many reports. Please try again later.";
+        } else {
+          rmsg.textContent = "Could not send the report: " + res.error.message;
+        }
+        return;
+      }
+      dlg.close();
+      alert("Thank you. Your report was sent.");
+    };
+
+    // Load the anime and its approved memes
+    if (id) {
       try {
         const found = await db("anime?id=eq." + id + "&select=id,title,poster_url");
-        if (!found.length) { note.textContent = "Anime not found."; return; }
-        const anime = found[0];
-        document.title = anime.title + " memes - MemeRoll";
-        hero.replaceChildren(
-          el("img", { src: anime.poster_url || "", alt: "" }),
-          el("h1", { textContent: anime.title })
-        );
+        if (!found.length) {
+          note.textContent = "Anime not found.";
+        } else {
+          const anime = found[0];
+          document.title = anime.title + " memes - MemeRoll";
+          hero.replaceChildren(
+            el("img", { src: anime.poster_url || "", alt: "" }),
+            el("h1", { textContent: anime.title })
+          );
 
-        // Sirf approved memes aate hain (database ka security lock yahi karta hai)
-        const rows = await db("memes?anime_id=eq." + id +
-          "&status=eq.approved&select=id,file_url,file_type&order=created_at.desc");
-        if (!rows.length) {
-          note.textContent = "No memes for this anime yet. Uploads are coming soon.";
-          return;
+          // Only approved memes come back (the database rules enforce this)
+          const rows = await db("memes?anime_id=eq." + id +
+            "&status=eq.approved&select=id,file_url,file_type&order=created_at.desc");
+          if (!rows.length) {
+            note.textContent = "No memes for this anime yet. Uploads are coming soon.";
+          } else {
+            note.hidden = true;
+            memes.replaceChildren.apply(memes, rows.map(function (m) {
+              const media = m.file_type === "video"
+                ? el("video", { src: m.file_url, controls: true, playsInline: true, preload: "metadata" })
+                : el("img", { src: m.file_url, alt: "Meme", loading: "lazy" });
+              const rep = el("button", { type: "button", className: "report", textContent: "Report" });
+              rep.onclick = function () { askReport(m); };
+              return el("div", { className: "meme" }, [
+                media,
+                el("a", { className: "btn", href: downloadUrl(m), textContent: "Download" }),
+                rep
+              ]);
+            }));
+          }
         }
-        note.hidden = true;
-        memes.replaceChildren.apply(memes, rows.map(function (m) {
-          const media = m.file_type === "video"
-            ? el("video", { src: m.file_url, controls: true, playsInline: true, preload: "metadata" })
-            : el("img", { src: m.file_url, alt: "Meme", loading: "lazy" });
-          return el("div", { className: "meme" }, [
-            media,
-            el("a", { className: "btn", href: downloadUrl(m), textContent: "Download" })
-          ]);
-        }));
       } catch (e) {
-        note.textContent = "Couldn\u2019t load memes. Check your internet and refresh the page.";
+        note.textContent = "Could not load memes. Check your internet and refresh the page.";
       }
-    })();
-  </script>
-  <script type="module">
-    import { initNav } from "./auth.js";
-    initNav();
+    } else {
+      location.replace("index.html");
+    }
   </script>
 </body>
 </html>
