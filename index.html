@@ -162,9 +162,8 @@
         ]);
       }
 
-      // Load the three sections
-      async function loadHome() {
-        // Totals per anime (view). If it is missing, count from the memes.
+      // Totals per anime: from the view, or counted from the memes
+      async function loadStats() {
         try {
           const s = await db("anime_stats?select=anime_id,meme_count,likes,downloads");
           s.forEach(function (row) { stats[row.anime_id] = row; });
@@ -178,7 +177,10 @@
             stats[m.anime_id] = s;
           });
         }
+      }
 
+      // Load the two meme tabs
+      async function loadMemes() {
         const fields = "id,anime_id,file_url,file_type,like_count,download_count";
         const [recent, liked, down] = await Promise.all([
           db("memes?status=eq.approved&select=" + fields + "&order=created_at.desc&limit=12"),
@@ -206,11 +208,15 @@
       try {
         list = await db("anime?select=id,title,poster_url&order=title.asc");
         list.forEach(function (a) { titles[a.id] = a.title; });
+
+        // Stats first, so the cards have the right numbers from the start
+        await loadStats();
+
         note.hidden = true;
         tabs.hidden = false;
         draw();
         showTab("recent");
-        await loadHome();
+        await loadMemes();
       } catch (e) {
         note.textContent = "Couldn\u2019t load the anime list. Check your internet and refresh the page.";
       }
@@ -234,4 +240,4 @@
     };
   </script>
 </body>
-      </html>
+  </html>
