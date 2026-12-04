@@ -31,9 +31,10 @@
   <script type="module">
     import { sb, getUser } from "./auth.js";
 
-    // After login, go back to the page the user came from (only our own pages)
+    // After login, go back to the page the user came from.
+    // Only our own pages are allowed: upload.html or anime.html?id=5
     const raw = new URLSearchParams(location.search).get("next") || "";
-    const next = /^[a-z0-9_-]+\.html$/i.test(raw) ? raw : "index.html";
+    const next = /^[a-z0-9_-]+\.html(\?id=\d+)?$/i.test(raw) ? raw : "index.html";
     const $ = function (id) { return document.getElementById(id); };
     let signup = false;
 
