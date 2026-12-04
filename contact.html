@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contact and takedown - MemeRoll</title>
+  <meta name="description" content="Send a copyright or takedown request to MemeRoll.">
+  <meta name="theme-color" content="#16120f">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="index.html">MemeRoll</a>
+    <nav id="nav" class="nav"></nav>
+  </header>
+
+  <main class="narrow">
+    <h1>Contact and takedown</h1>
+    <p class="note">
+      If a meme on MemeRoll belongs to you and you want it removed, or you
+      found something that breaks the rules, send this form. You do not need
+      an account. We read every request.
+    </p>
+
+    <form id="form" class="form">
+      <label>Your name
+        <input id="name" type="text" maxlength="80" required autocomplete="name">
+      </label>
+      <label>Your email (so we can reply)
+        <input id="email" type="email" maxlength="200" required autocomplete="email">
+      </label>
+      <label>Link to the meme or its page
+        <input id="link" type="text" maxlength="500" required placeholder="https://...">
+      </label>
+      <label>What is the problem? (10 to 1000 characters)
+        <textarea id="details" rows="5" maxlength="1000" required></textarea>
+      </label>
+      <button id="send" class="btn" type="submit">Send request</button>
+      <p id="msg" class="note" role="status"></p>
+    </form>
+
+    <p class="note">
+      Please send only real requests. Fake complaints are not allowed.
+    </p>
+  </main>
+
+  <script src="app.js"></script>
+  <script type="module">
+    import { sb, initNav } from "./auth.js";
+    initNav();
+
+    const $ = function (id) { return document.getElementById(id); };
+    const msg = $("msg");
+
+    $("form").onsubmit = async function (e) {
+      e.preventDefault();
+      const name = $("name").value.trim();
+      const email = $("email").value.trim();
+      const link = $("link").value.trim();
+      const details = $("details").value.trim();
+      const btn = $("send");
+
+      // Small checks before sending, so the person sees a clear reason
+      if (name.length < 2) { msg.textContent = "Please write your name."; return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        msg.textContent = "Please write a valid email address.";
+        return;
+      }
+      if (link.length < 5) { msg.textContent = "Please paste the link."; return; }
+      if (details.length < 10) {
+        msg.textContent = "Please describe the problem in at least 10 characters.";
+        return;
+      }
+
+      btn.disabled = true;
+      msg.textContent = "Sending...";
+      const res = await sb.from("takedown_requests").insert({
+        name: name,
+        email: email,
+        link: link,
+        details: details
+      });
+      btn.disabled = false;
+
+      if (res.error) {
+        if (/too many/i.test(res.error.message)) {
+          msg.textContent = "Too many requests from this email. Please try again later.";
+        } else {
+          msg.textContent = "Could not send: " + res.error.message;
+        }
+        return;
+      }
+
+      $("form").reset();
+      msg.textContent = "Thank you. Your request was sent. We will reply by email.";
+    };
+  </script>
+</body>
+  </html>
