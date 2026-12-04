@@ -31,6 +31,7 @@
       word-break: break-all; color: var(--muted);
     }
     .gone { margin: 0; padding: 14px; color: var(--muted); }
+    .addbox { margin-bottom: 8px; }
   </style>
 </head>
 <body>
@@ -45,9 +46,21 @@
     <div id="panel" hidden>
       <h1>Admin</h1>
       <p class="note">
-        Manage reports, anime requests and memes. This page is public, but the
-        database only lets the admin account read and change this data.
+        Manage titles, reports, requests, users and memes. This page is public,
+        but the database only lets the admin account read and change this data.
       </p>
+
+      <h2>Add anime</h2>
+      <form id="addform" class="form addbox">
+        <label>Title
+          <input id="newtitle" type="text" maxlength="120" required placeholder="e.g. Jujutsu Kaisen">
+        </label>
+        <label>Poster URL (must start with https://)
+          <input id="newposter" type="text" maxlength="500" required placeholder="https://...">
+        </label>
+        <button id="addbtn" class="btn" type="submit">Add anime</button>
+        <p id="addmsg" class="note" role="status"></p>
+      </form>
 
       <h2>Open reports</h2>
       <p id="repnote" class="note"></p>
@@ -56,6 +69,10 @@
       <h2>Anime requests</h2>
       <p id="reqnote" class="note"></p>
       <div id="requests" class="adminlist"></div>
+
+      <h2>Banned users</h2>
+      <p id="bannote" class="note"></p>
+      <div id="banned" class="adminlist"></div>
 
       <h2>Pending memes</h2>
       <p id="pendnote" class="note"></p>
@@ -122,7 +139,7 @@
           className: "line-muted",
           textContent: "Uploaded: " + new Date(m.created_at).toLocaleString()
         }),
-        el("span", { className: "uuid", textContent: "Uploader: " + m.uploader_id })
+        el("span", { className: "uuid", textContent: "Uploader: " + (m.uploader_id || "unknown") })
       ]);
 
       const row = el("div", { className: "row" });
@@ -131,6 +148,11 @@
         row.append(actionButton("Reject", "btn grey", function () { return setStatus(m, "rejected"); }));
       }
       row.append(actionButton("Delete", "btn red", function () { return removeMeme(m); }));
+      if (m.uploader_id) {
+        row.append(actionButton("Ban uploader", "btn grey", function () {
+          return banUploader(m.uploader_id);
+        }));
+      }
 
       return el("div", { className: "acard" }, [mediaNode(m), info, row]);
     }
@@ -154,6 +176,11 @@
       const row = el("div", { className: "row" });
       if (m) {
         row.append(actionButton("Delete meme", "btn red", function () { return removeMeme(m); }));
+        if (m.uploader_id) {
+          row.append(actionButton("Ban uploader", "btn grey", function () {
+            return banUploader(m.uploader_id);
+          }));
+        }
       }
       row.append(actionButton("Mark resolved", "btn grey", function () { return setReport(r, "resolved"); }));
       row.append(actionButton("Dismiss", "btn grey", function () { return setReport(r, "dismissed"); }));
@@ -211,6 +238,34 @@
       const res = await sb.from("anime_requests").delete().eq("id", r.id);
       if (res.error) {
         alert("Could not delete the request: " + res.error.message);
+        return;
+      }
+      await load();
+    }
+
+    // Ban the uploader of a meme
+    async function banUploader(userId) {
+      if (!userId) return;
+      const reason = prompt("Why are you banning this user? (only you can see this)");
+      if (reason === null) return; // cancelled
+      const res = await sb.from("banned_users").insert({
+        user_id: userId,
+        reason: reason.trim().slice(0, 300) || "No reason given"
+      });
+      if (res.error) {
+        if (res.error.code === "23505") alert("This user is already banned.");
+        else alert("Could not ban this user: " + res.error.message);
+        return;
+      }
+      await load();
+    }
+
+    // Remove one ban
+    async function unban(row) {
+      if (!confirm("Remove the ban for this user?")) return;
+      const res = await sb.from("banned_users").delete().eq("user_id", row.user_id);
+      if (res.error) {
+        alert("Could not unban this user: " + res.error.message);
         return;
       }
       await load();
@@ -280,6 +335,35 @@
       }));
     }
 
+    // Banned users list
+    async function loadBanned() {
+      const res = await sb.from("banned_users").select("*")
+        .order("created_at", { ascending: false });
+      if (res.error) {
+        $("bannote").textContent = "Could not load banned users: " + res.error.message;
+        return;
+      }
+      const rows = res.data || [];
+      $("bannote").textContent = rows.length ? rows.length + " banned user(s)." : "No banned users.";
+      const box = $("banned");
+      if (!rows.length) { box.replaceChildren(); return; }
+      box.replaceChildren.apply(box, rows.map(function (b) {
+        return el("div", { className: "acard" }, [
+          el("div", { className: "info" }, [
+            el("span", { className: "uuid", textContent: b.user_id }),
+            el("span", { className: "line-muted", textContent: "Reason: " + (b.reason || "none") }),
+            el("span", {
+              className: "line-muted",
+              textContent: "Banned: " + new Date(b.created_at).toLocaleString()
+            })
+          ]),
+          el("div", { className: "row" }, [
+            actionButton("Unban", "btn", function () { return unban(b); })
+          ])
+        ]);
+      }));
+    }
+
     // Meme lists: pending, approved, rejected
     async function loadMemes() {
       const res = await Promise.all([
@@ -305,7 +389,7 @@
 
     // Reload every section
     async function load() {
-      await Promise.all([loadReports(), loadRequests(), loadMemes()]);
+      await Promise.all([loadReports(), loadRequests(), loadBanned(), loadMemes()]);
     }
 
     // First load: anime titles, then the lists
@@ -318,6 +402,30 @@
       }
       await load();
     }
+
+    // Add a new anime by hand
+    $("addform").onsubmit = async function (e) {
+      e.preventDefault();
+      const title = $("newtitle").value.trim();
+      const poster = $("newposter").value.trim();
+      const msg = $("addmsg");
+      if (title.length < 2) { msg.textContent = "Please write the title."; return; }
+      if (!/^https?:\/\//i.test(poster)) {
+        msg.textContent = "The poster link must start with https://";
+        return;
+      }
+      $("addbtn").disabled = true;
+      msg.textContent = "Adding...";
+      const res = await sb.from("anime").insert({ title: title, poster_url: poster });
+      $("addbtn").disabled = false;
+      if (res.error) {
+        msg.textContent = "Could not add: " + res.error.message;
+        return;
+      }
+      $("addform").reset();
+      msg.textContent = "Added. It now appears on the home page.";
+      await start();
+    };
 
     // 1. Must be logged in, 2. must be in the admins table
     const user = await getUser();
@@ -335,4 +443,4 @@
     }
   </script>
 </body>
-</html>
+  </html>
