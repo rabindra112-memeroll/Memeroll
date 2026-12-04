@@ -7,6 +7,23 @@
   <meta name="description" content="Browse and download memes for this anime on MemeRoll.">
   <meta name="theme-color" content="#16120f">
   <link rel="stylesheet" href="style.css">
+  <style>
+    /* Action row under each meme: Download + heart, then the counts */
+    .meme .acts { display: flex; }
+    .meme .acts .btn { flex: 1; border-radius: 0; }
+    .meme .like {
+      flex: 0 0 70px; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 1px;
+      border: 0; border-left: 1px solid var(--line);
+      background: var(--card); color: var(--muted);
+      font: inherit; cursor: pointer;
+    }
+    .meme .like .heart { font-size: 1.1rem; line-height: 1; }
+    .meme .like .num { font-size: 0.7rem; font-weight: 700; }
+    .meme .like.on { color: var(--orange); }
+    .meme .like:disabled { opacity: 0.6; }
+    .meme .counts { padding: 6px 10px; font-size: 0.78rem; color: var(--muted); }
+  </style>
 </head>
 <body>
   <header class="top">
@@ -60,6 +77,9 @@
     const user = await getUser();
     let current = null; // the meme being reported
 
+    // The memes this user already liked (ids only)
+    const myLikes = new Set();
+
     // Open the popup, or send a guest to the login page first
     function askReport(m) {
       if (!user) {
@@ -102,6 +122,76 @@
       alert("Thank you. Your report was sent.");
     };
 
+    // Count one download, then open the file
+    async function download(m, label) {
+      const res = await sb.rpc("count_download", { target_id: m.id });
+      if (!res.error && typeof res.data === "number") {
+        label.textContent = res.data + (res.data === 1 ? " download" : " downloads");
+      }
+      location.href = downloadUrl(m);
+    }
+
+    // Add or remove this user's like
+    async function toggleLike(m, btn, heart, num) {
+      if (!user) {
+        location.href = "login.html?next=" + encodeURIComponent("anime.html?id=" + id);
+        return;
+      }
+      const on = btn.classList.contains("on");
+      btn.disabled = true;
+      const res = on
+        ? await sb.from("likes").delete().eq("meme_id", m.id).eq("user_id", user.id)
+        : await sb.from("likes").insert({ meme_id: m.id });
+      btn.disabled = false;
+      if (res.error) {
+        alert("Could not update the like: " + res.error.message);
+        return;
+      }
+      const now = Math.max(0, (Number(num.textContent) || 0) + (on ? -1 : 1));
+      num.textContent = now;
+      btn.classList.toggle("on", !on);
+      heart.textContent = on ? "\u2661" : "\u2665";
+    }
+
+    // Build one meme card
+    function memeCard(m) {
+      const media = m.file_type === "video"
+        ? el("video", { src: m.file_url, controls: true, playsInline: true, preload: "metadata" })
+        : el("img", { src: m.file_url, alt: "Meme", loading: "lazy" });
+
+      const label = el("div", {
+        className: "counts",
+        textContent: (m.download_count || 0) +
+          (m.download_count === 1 ? " download" : " downloads")
+      });
+
+      const down = el("a", { className: "btn", href: downloadUrl(m), textContent: "Download" });
+      down.onclick = function (e) {
+        e.preventDefault();
+        download(m, label);
+      };
+
+      const liked = myLikes.has(m.id);
+      const heart = el("span", { className: "heart", textContent: liked ? "\u2665" : "\u2661" });
+      const num = el("span", { className: "num", textContent: String(m.like_count || 0) });
+      const like = el("button", {
+        type: "button",
+        className: "like" + (liked ? " on" : ""),
+        title: "Like this meme"
+      }, [heart, num]);
+      like.onclick = function () { toggleLike(m, like, heart, num); };
+
+      const rep = el("button", { type: "button", className: "report", textContent: "Report" });
+      rep.onclick = function () { askReport(m); };
+
+      return el("div", { className: "meme" }, [
+        media,
+        el("div", { className: "acts" }, [down, like]),
+        label,
+        rep
+      ]);
+    }
+
     // Load the anime and its approved memes
     if (id) {
       try {
@@ -118,23 +208,23 @@
 
           // Only approved memes come back (the database rules enforce this)
           const rows = await db("memes?anime_id=eq." + id +
-            "&status=eq.approved&select=id,file_url,file_type&order=created_at.desc");
+            "&status=eq.approved&select=id,file_url,file_type,like_count,download_count" +
+            "&order=created_at.desc");
           if (!rows.length) {
             note.textContent = "No memes for this anime yet. Uploads are coming soon.";
           } else {
             note.hidden = true;
-            memes.replaceChildren.apply(memes, rows.map(function (m) {
-              const media = m.file_type === "video"
-                ? el("video", { src: m.file_url, controls: true, playsInline: true, preload: "metadata" })
-                : el("img", { src: m.file_url, alt: "Meme", loading: "lazy" });
-              const rep = el("button", { type: "button", className: "report", textContent: "Report" });
-              rep.onclick = function () { askReport(m); };
-              return el("div", { className: "meme" }, [
-                media,
-                el("a", { className: "btn", href: downloadUrl(m), textContent: "Download" }),
-                rep
-              ]);
-            }));
+
+            // Which of these memes did the logged-in user already like?
+            if (user) {
+              const mine = await sb.from("likes").select("meme_id")
+                .in("meme_id", rows.map(function (m) { return m.id; }));
+              if (!mine.error) {
+                (mine.data || []).forEach(function (l) { myLikes.add(l.meme_id); });
+              }
+            }
+
+            memes.replaceChildren.apply(memes, rows.map(memeCard));
           }
         }
       } catch (e) {
