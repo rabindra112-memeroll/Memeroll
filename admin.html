@@ -30,6 +30,7 @@
       font-family: ui-monospace, monospace; font-size: 0.76rem;
       word-break: break-all; color: var(--muted);
     }
+    .gone { margin: 0; padding: 14px; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -44,9 +45,17 @@
     <div id="panel" hidden>
       <h1>Admin</h1>
       <p class="note">
-        Approve, reject or delete memes. This page is public, but the database
-        only lets the admin account read and change this data.
+        Manage reports, anime requests and memes. This page is public, but the
+        database only lets the admin account read and change this data.
       </p>
+
+      <h2>Open reports</h2>
+      <p id="repnote" class="note"></p>
+      <div id="reports" class="adminlist"></div>
+
+      <h2>Anime requests</h2>
+      <p id="reqnote" class="note"></p>
+      <div id="requests" class="adminlist"></div>
 
       <h2>Pending memes</h2>
       <p id="pendnote" class="note"></p>
@@ -94,12 +103,15 @@
       return i === -1 ? "" : clean.slice(i + marker.length);
     }
 
-    // One preview card for one meme row
-    function card(m, kind) {
-      const media = m.file_type === "video"
+    // Image or video preview for one meme
+    function mediaNode(m) {
+      return m.file_type === "video"
         ? el("video", { src: m.file_url, controls: true, playsInline: true, preload: "metadata" })
         : el("img", { src: m.file_url, alt: "Meme", loading: "lazy" });
+    }
 
+    // One preview card for one meme row
+    function card(m, kind) {
       const info = el("div", { className: "info" }, [
         el("strong", { textContent: titles[m.anime_id] || "Anime #" + m.anime_id }),
         el("span", {
@@ -120,14 +132,54 @@
       }
       row.append(actionButton("Delete", "btn red", function () { return removeMeme(m); }));
 
-      return el("div", { className: "acard" }, [media, info, row]);
+      return el("div", { className: "acard" }, [mediaNode(m), info, row]);
     }
 
-    // Change status to approved or rejected
+    // One card for one open report
+    function reportCard(r, m) {
+      const info = el("div", { className: "info" });
+      info.append(el("strong", {
+        textContent: m ? (titles[m.anime_id] || "Anime #" + m.anime_id) : "This meme was already deleted"
+      }));
+      info.append(el("span", { className: "line-muted", textContent: "Reason: " + r.reason }));
+      if (r.details) {
+        info.append(el("span", { className: "line-muted", textContent: "Details: " + r.details }));
+      }
+      info.append(el("span", {
+        className: "line-muted",
+        textContent: "Reported: " + new Date(r.created_at).toLocaleString()
+      }));
+      info.append(el("span", { className: "uuid", textContent: "Reporter: " + r.reporter_id }));
+
+      const row = el("div", { className: "row" });
+      if (m) {
+        row.append(actionButton("Delete meme", "btn red", function () { return removeMeme(m); }));
+      }
+      row.append(actionButton("Mark resolved", "btn grey", function () { return setReport(r, "resolved"); }));
+      row.append(actionButton("Dismiss", "btn grey", function () { return setReport(r, "dismissed"); }));
+
+      return el("div", { className: "acard" }, [
+        m ? mediaNode(m) : el("p", { className: "gone", textContent: "No file to show." }),
+        info,
+        row
+      ]);
+    }
+
+    // Change meme status to approved or rejected
     async function setStatus(m, status) {
       const res = await sb.from("memes").update({ status: status }).eq("id", m.id);
       if (res.error) {
         alert("Could not change the status: " + res.error.message);
+        return;
+      }
+      await load();
+    }
+
+    // Close one report as resolved or dismissed
+    async function setReport(r, status) {
+      const res = await sb.from("reports").update({ status: status }).eq("id", r.id);
+      if (res.error) {
+        alert("Could not update the report: " + res.error.message);
         return;
       }
       await load();
@@ -149,6 +201,18 @@
         alert("Could not delete the meme: " + res.error.message);
         return;
       }
+      // Reports about this meme are now handled
+      await sb.from("reports").update({ status: "resolved" }).eq("meme_id", m.id).eq("status", "open");
+      await load();
+    }
+
+    // Delete one anime request
+    async function removeRequest(r) {
+      const res = await sb.from("anime_requests").delete().eq("id", r.id);
+      if (res.error) {
+        alert("Could not delete the request: " + res.error.message);
+        return;
+      }
       await load();
     }
 
@@ -162,8 +226,62 @@
       box.replaceChildren.apply(box, rows.map(function (m) { return card(m, kind); }));
     }
 
-    // Load pending, approved and rejected memes together
-    async function load() {
+    // Open reports with their memes
+    async function loadReports() {
+      const rep = await sb.from("reports").select("*").eq("status", "open")
+        .order("created_at", { ascending: false });
+      if (rep.error) {
+        $("repnote").textContent = "Could not load reports: " + rep.error.message;
+        return;
+      }
+      const rows = rep.data || [];
+      $("repnote").textContent = rows.length
+        ? rows.length + " open report(s)."
+        : "No open reports. Good.";
+      const box = $("reports");
+      if (!rows.length) { box.replaceChildren(); return; }
+
+      // Load the memes that these reports point at
+      const ids = rows.map(function (r) { return r.meme_id; });
+      const mem = await sb.from("memes").select("*").in("id", ids);
+      const byId = {};
+      (mem.data || []).forEach(function (m) { byId[m.id] = m; });
+      box.replaceChildren.apply(box, rows.map(function (r) {
+        return reportCard(r, byId[r.meme_id]);
+      }));
+    }
+
+    // Anime requests list
+    async function loadRequests() {
+      const res = await sb.from("anime_requests").select("*")
+        .order("created_at", { ascending: false });
+      if (res.error) {
+        $("reqnote").textContent = "Could not load requests: " + res.error.message;
+        return;
+      }
+      const rows = res.data || [];
+      $("reqnote").textContent = rows.length ? rows.length + " request(s)." : "No requests.";
+      const box = $("requests");
+      if (!rows.length) { box.replaceChildren(); return; }
+      box.replaceChildren.apply(box, rows.map(function (r) {
+        return el("div", { className: "acard" }, [
+          el("div", { className: "info" }, [
+            el("strong", { textContent: r.title }),
+            el("span", {
+              className: "line-muted",
+              textContent: "Requested: " + new Date(r.created_at).toLocaleString()
+            }),
+            el("span", { className: "uuid", textContent: "By: " + r.requested_by })
+          ]),
+          el("div", { className: "row" }, [
+            actionButton("Delete request", "btn red", function () { return removeRequest(r); })
+          ])
+        ]);
+      }));
+    }
+
+    // Meme lists: pending, approved, rejected
+    async function loadMemes() {
       const res = await Promise.all([
         sb.from("memes").select("*").eq("status", "pending").order("created_at", { ascending: true }),
         sb.from("memes").select("*").eq("status", "approved").order("created_at", { ascending: false }).limit(50),
@@ -185,7 +303,12 @@
         : "No pending memes right now.";
     }
 
-    // First load: anime titles, then the meme lists
+    // Reload every section
+    async function load() {
+      await Promise.all([loadReports(), loadRequests(), loadMemes()]);
+    }
+
+    // First load: anime titles, then the lists
     async function start() {
       note.hidden = true;
       $("panel").hidden = false;
