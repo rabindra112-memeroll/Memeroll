@@ -59,6 +59,14 @@
         <label>Poster URL (must start with https://)
           <input id="newposter" type="text" maxlength="500" required placeholder="https://...">
         </label>
+        <label>Kind
+          <select id="newkind" required>
+            <option value="anime">Anime (Japanese / Korean animation)</option>
+            <option value="donghua">Donghua (Chinese animation)</option>
+            <option value="manhwa">Manhwa (Korean comics)</option>
+            <option value="manhua">Manhua (Chinese comics)</option>
+          </select>
+        </label>
         <button id="addbtn" class="btn" type="submit">Add anime</button>
         <p id="addmsg" class="note" role="status"></p>
       </form>
@@ -485,7 +493,11 @@
       }
       $("addbtn").disabled = true;
       msg.textContent = "Adding...";
-      const res = await sb.from("anime").insert({ title: title, poster_url: poster });
+      const res = await sb.from("anime").insert({
+        title: title,
+        poster_url: poster,
+        kind: $("newkind").value
+      });
       $("addbtn").disabled = false;
       if (res.error) {
         msg.textContent = "Could not add: " + res.error.message;
