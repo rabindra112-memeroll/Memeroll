@@ -23,6 +23,18 @@
     .meme .like.on { color: var(--orange); }
     .meme .like:disabled { opacity: 0.6; }
     .meme .counts { padding: 6px 10px; font-size: 0.78rem; color: var(--muted); }
+
+    /* Sort buttons above the memes */
+    .sortbar {
+      display: flex; gap: 4px; margin: 0 0 14px; overflow-x: auto;
+      border-bottom: 1px solid var(--line);
+    }
+    .sortbar button {
+      border: 0; background: transparent; color: var(--muted);
+      font: inherit; font-weight: 600; padding: 9px 10px; cursor: pointer;
+      border-bottom: 2px solid transparent; white-space: nowrap;
+    }
+    .sortbar button.on { color: var(--text); border-bottom-color: var(--orange); }
   </style>
 </head>
 <body>
@@ -35,6 +47,13 @@
     <a class="back" href="index.html">All anime</a>
     <div id="hero" class="hero"></div>
     <p id="note" class="note">Loading memes...</p>
+
+    <div id="sortbar" class="sortbar" hidden>
+      <button class="sort on" type="button" data-sort="new">Newest</button>
+      <button class="sort" type="button" data-sort="likes">Most liked</button>
+      <button class="sort" type="button" data-sort="downloads">Most downloaded</button>
+    </div>
+
     <div id="memes" class="memes"></div>
   </main>
 
@@ -72,11 +91,14 @@
     const hero = document.getElementById("hero");
     const note = document.getElementById("note");
     const memes = document.getElementById("memes");
+    const sortbar = document.getElementById("sortbar");
     const dlg = document.getElementById("report");
     const rmsg = document.getElementById("rmsg");
     const user = await getUser();
     let current = null; // the meme being reported
     let busy = false;   // stops many counts from fast taps
+    let rows = [];      // memes of this anime
+    let order = "new";  // newest | likes | downloads
 
     // The memes this user already liked (ids only)
     const myLikes = new Set();
@@ -133,6 +155,7 @@
 
       const res = await sb.rpc("count_download", { target_id: m.id });
       if (!res.error && typeof res.data === "number") {
+        m.download_count = res.data;
         label.textContent = res.data + (res.data === 1 ? " download" : " downloads");
         try { sessionStorage.setItem(key, "1"); } catch (e) {}
       }
@@ -156,6 +179,7 @@
         return;
       }
       const now = Math.max(0, (Number(num.textContent) || 0) + (on ? -1 : 1));
+      m.like_count = now;
       num.textContent = now;
       btn.classList.toggle("on", !on);
       heart.textContent = on ? "\u2661" : "\u2665";
@@ -202,6 +226,27 @@
       ]);
     }
 
+    // Put the memes on screen in the chosen order
+    function render() {
+      const copy = rows.slice();
+      if (order === "likes") {
+        copy.sort(function (a, b) { return (b.like_count || 0) - (a.like_count || 0); });
+      } else if (order === "downloads") {
+        copy.sort(function (a, b) { return (b.download_count || 0) - (a.download_count || 0); });
+      }
+      memes.replaceChildren.apply(memes, copy.map(memeCard));
+    }
+
+    sortbar.onclick = function (e) {
+      const b = e.target.closest(".sort");
+      if (!b) return;
+      order = b.dataset.sort;
+      sortbar.querySelectorAll(".sort").forEach(function (x) {
+        x.classList.toggle("on", x === b);
+      });
+      render();
+    };
+
     // Load the anime and its approved memes
     if (id) {
       try {
@@ -217,7 +262,7 @@
           );
 
           // Only approved memes come back (the database rules enforce this)
-          const rows = await db("memes?anime_id=eq." + id +
+          rows = await db("memes?anime_id=eq." + id +
             "&status=eq.approved&select=id,file_url,file_type,like_count,download_count" +
             "&order=created_at.desc");
           if (!rows.length) {
@@ -234,7 +279,8 @@
               }
             }
 
-            memes.replaceChildren.apply(memes, rows.map(memeCard));
+            sortbar.hidden = rows.length < 2;
+            render();
           }
         }
       } catch (e) {
@@ -245,4 +291,4 @@
     }
   </script>
 </body>
-  </html>
+</html>
