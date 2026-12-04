@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MemeRoll - Anime memes</title>
-  <meta name="description" content="Memes, GIFs and edits for every anime. Browse and download.">
+  <title>MemeRoll - Anime, manhwa and donghua memes</title>
+  <meta name="description" content="Memes, GIFs and edits for anime, donghua, manhwa and manhua. Browse and download.">
   <meta name="theme-color" content="#16120f">
   <link rel="stylesheet" href="style.css">
   <style>
-    /* Tabs: Recent | Top | All anime */
+    /* Tabs: Recent | Top | Titles */
     .tabs {
       display: flex; gap: 4px; margin: 0 0 18px; overflow-x: auto;
       border-bottom: 1px solid var(--line);
@@ -40,13 +40,32 @@
       font-weight: 500; font-size: 0.74rem; color: var(--muted);
       -webkit-line-clamp: 1; margin-top: 2px;
     }
+
+    /* Small kind label on top of the poster */
+    .card { position: relative; }
+    .card .kind {
+      position: absolute; top: 8px; left: 8px;
+      display: block; margin: 0; padding: 2px 7px;
+      border-radius: 6px; background: rgba(0, 0, 0, 0.72);
+      color: #fff; font-size: 0.62rem; font-weight: 700;
+      letter-spacing: 0.04em; text-transform: uppercase;
+    }
+
+    /* Chips: filter the title list by kind */
+    .chips { display: flex; gap: 6px; overflow-x: auto; margin: 0 0 14px; padding-bottom: 2px; }
+    .chips button {
+      border: 1px solid var(--line); background: var(--card); color: var(--muted);
+      font: inherit; font-size: 0.8rem; font-weight: 600; padding: 6px 12px;
+      border-radius: 999px; cursor: pointer; white-space: nowrap;
+    }
+    .chips button.on { background: var(--orange); border-color: var(--orange); color: #1a0e03; }
   </style>
 </head>
 <body>
   <header class="top">
     <a class="logo" href="index.html">MemeRoll</a>
     <nav id="nav" class="nav"></nav>
-    <input id="search" type="search" placeholder="Search anime" autocomplete="off" aria-label="Anime search">
+    <input id="search" type="search" placeholder="Search anime" autocomplete="off" aria-label="Title search">
   </header>
 
   <main>
@@ -56,7 +75,7 @@
     <div id="tabs" class="tabs" hidden>
       <button class="tab on" type="button" data-tab="recent">Recent</button>
       <button class="tab" type="button" data-tab="top">Top</button>
-      <button class="tab" type="button" data-tab="anime">All anime</button>
+      <button class="tab" type="button" data-tab="anime">Titles</button>
     </div>
 
     <!-- 1. Latest uploads -->
@@ -74,8 +93,9 @@
       <p id="topempty" class="note" hidden>No memes yet.</p>
     </section>
 
-    <!-- 3. Every anime, with its totals -->
+    <!-- 3. Every title, with its totals -->
     <section id="sec-anime" hidden>
+      <div id="chips" class="chips" hidden></div>
       <div id="grid" class="grid"></div>
     </section>
 
@@ -95,11 +115,18 @@
       const none = document.getElementById("none");
       const box = document.getElementById("search");
       const tabs = document.getElementById("tabs");
+      const chips = document.getElementById("chips");
       const secRecent = document.getElementById("sec-recent");
       const secTop = document.getElementById("sec-top");
       const secAnime = document.getElementById("sec-anime");
-      let list = [];   // anime rows
-      let stats = {};  // anime id -> { meme_count, likes, downloads }
+
+      // The four kinds of titles, in the order they are shown
+      const KINDS = { anime: "Anime", donghua: "Donghua", manhwa: "Manhwa", manhua: "Manhua" };
+      const ORDER = { anime: 0, donghua: 1, manhwa: 2, manhua: 3 };
+
+      let list = [];      // title rows
+      let stats = {};     // title id -> { meme_count, likes, downloads }
+      let kind = "all";   // current chip
       const titles = {};
 
       // Show one tab, hide the other two
@@ -117,11 +144,13 @@
         if (b) showTab(b.dataset.tab);
       };
 
-      // One anime card, with its totals under the name
+      // One anime / donghua / manhwa / manhua card
       function animeCard(a) {
+        const k = a.kind || "anime";
         const s = stats[a.id] || { meme_count: 0, likes: 0, downloads: 0 };
         return el("a", { className: "card", href: "anime.html?id=" + a.id }, [
           el("img", { src: a.poster_url || "", alt: a.title, loading: "lazy" }),
+          el("span", { className: "kind", textContent: KINDS[k] || "Anime" }),
           el("span", { textContent: a.title }),
           el("span", {
             className: "stats",
@@ -131,19 +160,51 @@
         ]);
       }
 
-      // Search box ke hisaab se cards dobara banao (live filter)
+      // Build the kind chips, only for kinds that really have titles
+      function buildChips() {
+        const present = Object.keys(KINDS).filter(function (k) {
+          return list.some(function (a) { return (a.kind || "anime") === k; });
+        });
+        const items = [{ id: "all", label: "All" }].concat(present.map(function (k) {
+          return { id: k, label: KINDS[k] };
+        }));
+        chips.replaceChildren.apply(chips, items.map(function (it) {
+          const b = el("button", {
+            type: "button",
+            className: "chip" + (it.id === kind ? " on" : ""),
+            textContent: it.label
+          });
+          b.dataset.kind = it.id;
+          return b;
+        }));
+        chips.hidden = false;
+      }
+
+      // Switch the chip and redraw
+      function setKind(k) {
+        kind = k;
+        chips.querySelectorAll(".chip").forEach(function (x) {
+          x.classList.toggle("on", x.dataset.kind === k);
+        });
+        draw();
+      }
+
+      chips.onclick = function (e) {
+        const b = e.target.closest(".chip");
+        if (b) setKind(b.dataset.kind);
+      };
+
+      // Search + chip ke hisaab se cards dobara banao
       function draw() {
         const q = box.value.trim().toLowerCase();
-        const shown = q
-          ? list.filter(function (a) { return a.title.toLowerCase().includes(q); })
-          : list;
+        const shown = list.filter(function (a) {
+          if (kind !== "all" && (a.kind || "anime") !== kind) return false;
+          return !q || a.title.toLowerCase().includes(q);
+        });
         grid.replaceChildren.apply(grid, shown.map(animeCard));
         none.hidden = shown.length > 0;
         document.getElementById("missing").textContent =
-          q ? "We couldn\u2019t find \u201C" + box.value.trim() + "\u201D yet." : "No anime yet.";
-
-        // Typing in the search box jumps to the anime list
-        if (q) showTab("anime");
+          q ? "We couldn\u2019t find \u201C" + box.value.trim() + "\u201D yet." : "No titles yet.";
       }
 
       // One meme card for the home page
@@ -154,7 +215,7 @@
         return el("a", { className: "meme", href: "anime.html?id=" + m.anime_id }, [
           media,
           el("div", { className: "meta" }, [
-            el("b", { textContent: titles[m.anime_id] || "Anime" }),
+            el("b", { textContent: titles[m.anime_id] || "Title" }),
             el("span", {
               textContent: "\u2665 " + (m.like_count || 0) + " \u00B7 \u2193 " + (m.download_count || 0)
             })
@@ -162,7 +223,7 @@
         ]);
       }
 
-      // Totals per anime: from the view, or counted from the memes
+      // Totals per title: from the view, or counted from the memes
       async function loadStats() {
         try {
           const s = await db("anime_stats?select=anime_id,meme_count,likes,downloads");
@@ -206,7 +267,13 @@
       }
 
       try {
-        list = await db("anime?select=id,title,poster_url&order=title.asc");
+        // Order: Anime, Donghua, Manhwa, Manhua, then by name
+        const rows = await db("anime?select=id,title,poster_url,kind&order=title.asc");
+        list = rows.slice().sort(function (a, b) {
+          const ka = ORDER[a.kind] === undefined ? 9 : ORDER[a.kind];
+          const kb = ORDER[b.kind] === undefined ? 9 : ORDER[b.kind];
+          return ka - kb || a.title.localeCompare(b.title);
+        });
         list.forEach(function (a) { titles[a.id] = a.title; });
 
         // Stats first, so the cards have the right numbers from the start
@@ -214,13 +281,26 @@
 
         note.hidden = true;
         tabs.hidden = false;
+        buildChips();
         draw();
         showTab("recent");
         await loadMemes();
       } catch (e) {
-        note.textContent = "Couldn\u2019t load the anime list. Check your internet and refresh the page.";
+        note.textContent = "Couldn\u2019t load the title list. Check your internet and refresh the page.";
       }
-      box.addEventListener("input", draw);
+      // Typing in the search box jumps to the title list and clears the chip
+      box.addEventListener("input", function () {
+        if (box.value.trim()) {
+          showTab("anime");
+          if (kind !== "all") {
+            kind = "all";
+            chips.querySelectorAll(".chip").forEach(function (x) {
+              x.classList.toggle("on", x.dataset.kind === "all");
+            });
+          }
+        }
+        draw();
+      });
     })();
   </script>
   <script type="module">
@@ -231,7 +311,7 @@
     document.getElementById("req").onclick = async function () {
       const msg = document.getElementById("reqmsg");
       const title = document.getElementById("search").value.trim();
-      if (title.length < 2) { msg.textContent = "Type the anime name in the search box first."; return; }
+      if (title.length < 2) { msg.textContent = "Type the name in the search box first."; return; }
       const user = await getUser();
       if (!user) { location.href = "login.html?next=index.html"; return; }
       msg.textContent = "Sending...";
@@ -240,4 +320,4 @@
     };
   </script>
 </body>
-  </html>
+</html>
