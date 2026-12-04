@@ -76,6 +76,7 @@
     const rmsg = document.getElementById("rmsg");
     const user = await getUser();
     let current = null; // the meme being reported
+    let busy = false;   // stops many counts from fast taps
 
     // The memes this user already liked (ids only)
     const myLikes = new Set();
@@ -122,11 +123,18 @@
       alert("Thank you. Your report was sent.");
     };
 
-    // Count one download, then open the file
+    // Count one download, then open the file.
+    // The same visitor counts only once per meme in this tab session.
     async function download(m, label) {
+      const key = "counted:" + m.id;
+      let done = false;
+      try { done = sessionStorage.getItem(key) === "1"; } catch (e) { done = false; }
+      if (done) { location.href = downloadUrl(m); return; }
+
       const res = await sb.rpc("count_download", { target_id: m.id });
       if (!res.error && typeof res.data === "number") {
         label.textContent = res.data + (res.data === 1 ? " download" : " downloads");
+        try { sessionStorage.setItem(key, "1"); } catch (e) {}
       }
       location.href = downloadUrl(m);
     }
@@ -166,9 +174,11 @@
       });
 
       const down = el("a", { className: "btn", href: downloadUrl(m), textContent: "Download" });
-      down.onclick = function (e) {
+      down.onclick = async function (e) {
         e.preventDefault();
-        download(m, label);
+        if (busy) return;
+        busy = true;
+        try { await download(m, label); } finally { busy = false; }
       };
 
       const liked = myLikes.has(m.id);
@@ -235,4 +245,4 @@
     }
   </script>
 </body>
-</html>
+  </html>
