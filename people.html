@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>People - MemeRoll</title>
+  <meta name="theme-color" content="#16120f">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    /* Followers / following tabs */
+    .ptabs { display: flex; gap: 4px; margin: 0 0 14px; border-bottom: 1px solid var(--line); }
+    .ptabs a {
+      padding: 9px 12px; color: var(--muted); font-weight: 600;
+      border-bottom: 2px solid transparent;
+    }
+    .ptabs a.on { color: var(--text); border-bottom-color: var(--orange); }
+    .ptabs a b { font-weight: 700; }
+
+    /* One person per row */
+    .plist { display: grid; gap: 8px; }
+    .prow {
+      display: flex; align-items: center; gap: 12px; padding: 10px;
+      background: var(--card); border-radius: 10px;
+    }
+    .pav {
+      width: 46px; height: 46px; flex: 0 0 46px; border-radius: 50%;
+      object-fit: cover; background: var(--bg); border: 1px solid var(--line);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 700; color: var(--orange); text-transform: uppercase;
+    }
+    .prow b { display: block; font-size: 0.95rem; }
+    .prow span { color: var(--muted); font-size: 0.82rem; }
+    .prow .who { min-width: 0; overflow: hidden; }
+    .prow .who b, .prow .who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    h1 { font-size: 1.3rem; margin: 0 0 6px; }
+    .pname { color: var(--muted); margin: 0 0 14px; }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="index.html">MemeRoll</a>
+    <nav id="nav" class="nav"></nav>
+  </header>
+
+  <main class="narrow">
+    <a id="back" class="back" href="index.html">Back</a>
+    <h1 id="title">Followers</h1>
+    <p id="pname" class="pname"></p>
+
+    <div class="ptabs">
+      <a id="tabfoll" href="#">Followers <b id="nfoll">0</b></a>
+      <a id="tabfing" href="#">Following <b id="nfing">0</b></a>
+    </div>
+
+    <p id="note" class="note">Loading...</p>
+    <div id="list" class="plist"></div>
+  </main>
+
+  <script src="app.js"></script>
+  <script type="module">
+    import { sb, initNav } from "./auth.js";
+    initNav();
+
+    const $ = function (id) { return document.getElementById(id); };
+    const params = new URLSearchParams(location.search);
+    const handle = (params.get("u") || "").trim().toLowerCase();
+    const type = params.get("t") === "following" ? "following" : "followers";
+
+    // One person in the list
+    function row(p) {
+      const avatar = p.avatar_url
+        ? el("img", { className: "pav", src: p.avatar_url, alt: "", loading: "lazy" })
+        : el("div", { className: "pav", textContent: (p.display_name || p.username || "?").slice(0, 1) });
+
+      return el("a", { className: "prow", href: "profile.html?u=" + encodeURIComponent(p.username) }, [
+        avatar,
+        el("div", { className: "who" }, [
+          el("b", { textContent: p.display_name || p.username }),
+          el("span", { textContent: "@" + p.username })
+        ])
+      ]);
+    }
+
+    async function load() {
+      if (!handle) {
+        $("note").textContent = "Open this page from a profile.";
+        return;
+      }
+
+      const res = await sb.from("profiles").select("id,username,display_name")
+        .eq("username", handle).maybeSingle();
+      if (res.error) {
+        $("note").textContent = "Could not load this profile: " + res.error.message;
+        return;
+      }
+      if (!res.data) {
+        $("note").textContent = "No profile found for @" + handle + ".";
+        return;
+      }
+
+      const p = res.data;
+      document.title = (type === "followers" ? "Followers of " : "Following ") +
+        (p.display_name || "@" + p.username) + " - MemeRoll";
+      $("title").textContent = type === "followers" ? "Followers" : "Following";
+      $("pname").textContent = (p.display_name || p.username) + " (@" + p.username + ")";
+      $("back").href = "profile.html?u=" + encodeURIComponent(p.username);
+
+      // Counts for both tabs
+      const [nfoll, nfing] = await Promise.all([
+        sb.from("follows").select("follower_id", { count: "exact", head: true })
+          .eq("following_id", p.id),
+        sb.from("follows").select("following_id", { count: "exact", head: true })
+          .eq("follower_id", p.id)
+      ]);
+      $("nfoll").textContent = String(nfoll.count || 0);
+      $("nfing").textContent = String(nfing.count || 0);
+
+      // Tab links (keep the same username)
+      const base = "people.html?u=" + encodeURIComponent(p.username) + "&t=";
+      $("tabfoll").href = base + "followers";
+      $("tabfing").href = base + "following";
+      $(type === "followers" ? "tabfoll" : "tabfing").classList.add("on");
+
+      // The rows of the list
+      const column = type === "followers" ? "following_id" : "follower_id";
+      const other = type === "followers" ? "follower_id" : "following_id";
+      const list = await sb.from("follows").select(other).eq(column, p.id).limit(200);
+      if (list.error) {
+        $("note").textContent = "Could not load the list: " + list.error.message;
+        return;
+      }
+
+      const ids = (list.data || []).map(function (r) { return r[other]; });
+      if (!ids.length) {
+        $("note").textContent = type === "followers" ? "No followers yet." : "Not following anyone yet.";
+        return;
+      }
+
+      const people = await sb.from("profiles")
+        .select("id,username,display_name,avatar_url").in("id", ids);
+      if (people.error) {
+        $("note").textContent = "Could not load the people: " + people.error.message;
+        return;
+      }
+
+      $("note").hidden = true;
+      $("list").replaceChildren.apply($("list"), (people.data || []).map(row));
+    }
+
+    load();
+  </script>
+</body>
+</html>
