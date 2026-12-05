@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Profile - MemeRoll</title>
+  <meta name="theme-color" content="#16120f">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    /* Profile header */
+    .phead { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }
+    .avatar {
+      width: 86px; height: 86px; border-radius: 50%; flex: 0 0 86px;
+      object-fit: cover; background: var(--card); border: 1px solid var(--line);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 2rem; font-weight: 700; color: var(--orange);
+      text-transform: uppercase;
+    }
+    .phead h1 { margin: 0 0 2px; font-size: 1.25rem; line-height: 1.2; }
+    .handle { color: var(--muted); }
+    .bio { margin: 4px 0 14px; white-space: pre-wrap; }
+
+    /* Posts / followers / following */
+    .numbers { display: flex; gap: 24px; margin: 0 0 14px; }
+    .numbers div { display: grid; }
+    .numbers b { font-size: 1.05rem; }
+    .numbers span { font-size: 0.78rem; color: var(--muted); }
+
+    .pacts { display: flex; gap: 10px; margin-bottom: 20px; }
+    .pacts .btn { flex: 1; text-align: center; }
+
+    /* Meme grid */
+    .pgrid { display: grid; gap: 10px; grid-template-columns: repeat(2, 1fr); }
+    @media (min-width: 600px) { .pgrid { grid-template-columns: repeat(3, 1fr); } }
+    .pcard { background: var(--card); border-radius: 10px; overflow: hidden; }
+    .pcard img, .pcard video { display: block; width: 100%; height: auto; }
+    .pcard .cap { padding: 8px 10px; font-size: 0.8rem; color: var(--muted); }
+    .pcard .cap b { display: block; color: var(--text); font-weight: 600; margin-bottom: 2px; }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="index.html">MemeRoll</a>
+    <nav id="nav" class="nav"></nav>
+  </header>
+
+  <main>
+    <a class="back" href="index.html">All titles</a>
+    <p id="note" class="note">Loading profile...</p>
+
+    <div id="head" class="phead" hidden></div>
+    <div id="numbers" class="numbers" hidden></div>
+    <p id="bio" class="bio" hidden></p>
+    <div id="acts" class="pacts" hidden></div>
+
+    <div id="grid" class="pgrid"></div>
+    <p id="empty" class="note" hidden>No memes yet.</p>
+  </main>
+
+  <script src="app.js"></script>
+  <script type="module">
+    import { sb, getUser, initNav } from "./auth.js";
+    initNav();
+
+    const $ = function (id) { return document.getElementById(id); };
+    const note = $("note");
+    let handle = (new URLSearchParams(location.search).get("u") || "").trim().toLowerCase();
+    const user = await getUser();
+
+    // Open your own profile when no username is given
+    async function openOwnProfile() {
+      if (!user) {
+        note.textContent = "";
+        note.append(document.createTextNode("Log in to see your profile. "));
+        const a = el("a", { href: "login.html?next=index.html", textContent: "Log in" });
+        note.append(a);
+        return;
+      }
+      const mine = await sb.from("profiles").select("username").eq("id", user.id).maybeSingle();
+      if (mine.error) {
+        note.textContent = "Could not load your profile: " + mine.error.message;
+        return;
+      }
+      if (mine.data && mine.data.username) {
+        location.replace("profile.html?u=" + encodeURIComponent(mine.data.username));
+      } else {
+        note.textContent = "Your profile is not ready yet.";
+      }
+    }
+
+    // One meme card on the profile grid
+    function memeCard(m) {
+      const media = m.file_type === "video"
+        ? el("video", { src: m.file_url, muted: true, playsInline: true, preload: "metadata" })
+        : el("img", { src: m.file_url, alt: m.title || "Meme", loading: "lazy" });
+      return el("a", { className: "pcard", href: "anime.html?id=" + m.anime_id }, [
+        media,
+        el("div", { className: "cap" }, [
+          el("b", { textContent: m.title || "Untitled" }),
+          el("span", {
+            textContent: "\u2665 " + (m.like_count || 0) + " \u00B7 \u2193 " + (m.download_count || 0)
+          })
+        ])
+      ]);
+    }
+
+    // Load the profile, its numbers and its memes
+    async function loadProfile() {
+      const res = await sb.from("profiles")
+        .select("id,username,display_name,bio,avatar_url,created_at")
+        .eq("username", handle)
+        .maybeSingle();
+
+      if (res.error) {
+        note.textContent = "Could not load this profile: " + res.error.message;
+        return;
+      }
+      if (!res.data) {
+        note.textContent = "No profile found for @" + handle + ".";
+        return;
+      }
+
+      const p = res.data;
+      document.title = (p.display_name || "@" + p.username) + " - MemeRoll";
+
+      const [posts, followers, following, memes] = await Promise.all([
+        sb.from("memes").select("id", { count: "exact", head: true })
+          .eq("uploader_id", p.id).eq("status", "approved"),
+        sb.from("follows").select("follower_id", { count: "exact", head: true })
+          .eq("following_id", p.id),
+        sb.from("follows").select("following_id", { count: "exact", head: true })
+          .eq("follower_id", p.id),
+        sb.from("memes")
+          .select("id,anime_id,file_url,file_type,title,like_count,download_count,created_at")
+          .eq("uploader_id", p.id).eq("status", "approved")
+          .order("created_at", { ascending: false }).limit(60)
+      ]);
+
+      // Avatar (picture, or the first letter of the name)
+      const avatar = p.avatar_url
+        ? el("img", { className: "avatar", src: p.avatar_url, alt: p.display_name || p.username })
+        : el("div", { className: "avatar", textContent: (p.display_name || p.username || "?").slice(0, 1) });
+
+      const head = $("head");
+      head.replaceChildren(
+        avatar,
+        el("div", {}, [
+          el("h1", { textContent: p.display_name || p.username }),
+          el("div", { className: "handle", textContent: "@" + p.username })
+        ])
+      );
+      head.hidden = false;
+
+      const followerNum = el("b", { textContent: String(followers.count || 0) });
+      $("numbers").replaceChildren(
+        el("div", {}, [el("b", { textContent: String(posts.count || 0) }), el("span", { textContent: "Posts" })]),
+        el("div", {}, [followerNum, el("span", { textContent: "Followers" })]),
+        el("div", {}, [el("b", { textContent: String(following.count || 0) }), el("span", { textContent: "Following" })])
+      );
+      $("numbers").hidden = false;
+
+      if (p.bio) {
+        $("bio").textContent = p.bio;
+        $("bio").hidden = false;
+      }
+
+      const acts = $("acts");
+
+      // Your own profile: nothing to follow
+      if (user && user.id === p.id) {
+        acts.replaceChildren(
+          el("button", { type: "button", className: "btn grey", textContent: "This is you" })
+        );
+        acts.hidden = false;
+      } else {
+        // Is this profile already followed?
+        let following = false;
+        if (user) {
+          const f = await sb.from("follows").select("follower_id")
+            .eq("follower_id", user.id).eq("following_id", p.id).maybeSingle();
+          following = !f.error && Boolean(f.data);
+        }
+
+        const followBtn = el("button", {
+          type: "button",
+          className: following ? "btn grey" : "btn",
+          textContent: following ? "Following" : "Follow"
+        });
+
+        followBtn.onclick = async function () {
+          if (!user) {
+            location.href = "login.html?next=" + encodeURIComponent("profile.html?u=" + handle);
+            return;
+          }
+          followBtn.disabled = true;
+          const res2 = following
+            ? await sb.from("follows").delete().eq("follower_id", user.id).eq("following_id", p.id)
+            : await sb.from("follows").insert({ follower_id: user.id, following_id: p.id });
+          followBtn.disabled = false;
+          if (res2.error) {
+            alert("Could not update the follow: " + res2.error.message);
+            return;
+          }
+          following = !following;
+          followBtn.textContent = following ? "Following" : "Follow";
+          followBtn.className = following ? "btn grey" : "btn";
+          const now = Math.max(0, (Number(followerNum.textContent) || 0) + (following ? 1 : -1));
+          followerNum.textContent = String(now);
+        };
+
+        acts.replaceChildren(followBtn);
+        acts.hidden = false;
+      }
+
+      // Memes
+      const rows = memes.data || [];
+      if (rows.length) {
+        $("grid").replaceChildren.apply($("grid"), rows.map(memeCard));
+      } else {
+        $("empty").hidden = false;
+      }
+
+      note.hidden = true;
+    }
+
+    if (handle) {
+      await loadProfile();
+    } else {
+      await openOwnProfile();
+    }
+  </script>
+</body>
+                         </html>
