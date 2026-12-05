@@ -17,12 +17,12 @@
       transition: width 0.2s ease;
     }
 
-    /* Title picker button */
+    /* Series picker button */
     .field { display: grid; gap: 6px; }
     .fieldlabel { color: var(--muted); font-size: 0.95rem; }
     .pick { width: 100%; text-align: left; }
 
-    /* Title picker popup: one collapsible group per kind */
+    /* Series picker popup: one collapsible group per kind */
     .pickbox {
       width: min(94vw, 460px); max-height: 86vh; padding: 14px;
       border-radius: 12px; border: 1px solid var(--line);
@@ -68,10 +68,18 @@
     <h1>Upload memes</h1>
     <form id="form" class="form">
       <div class="field">
-        <span class="fieldlabel">Title</span>
-        <button id="pick" class="btn grey pick" type="button">Choose a title</button>
+        <span class="fieldlabel">Series</span>
+        <button id="pick" class="btn grey pick" type="button">Choose a series</button>
         <p id="pickedkind" class="note"></p>
       </div>
+      <label>Meme title (up to 80 characters)
+        <input id="title" type="text" maxlength="80"
+          placeholder="e.g. When the villain is actually right" required>
+      </label>
+      <label>Description (optional, up to 300 characters)
+        <textarea id="desc" rows="3" maxlength="300"
+          placeholder="What is this meme about?"></textarea>
+      </label>
       <label>Tags (same for all files, up to 5)
         <input id="tags" type="text" maxlength="100" placeholder="funny, relatable">
       </label>
@@ -90,9 +98,9 @@
     </form>
   </main>
 
-  <!-- Title picker: Anime / Donghua / Manhwa / Manhua groups, tap to open -->
+  <!-- Series picker: Anime / Donghua / Manhwa / Manhua groups, tap to open -->
   <dialog id="picker" class="pickbox">
-    <h2>Choose a title</h2>
+    <h2>Choose a series</h2>
     <input id="psearch" type="search" placeholder="Search, e.g. naruto or lookism" autocomplete="off">
     <div id="plist" class="plist"></div>
     <div class="dlgrow">
@@ -115,7 +123,7 @@
     const KINDS = { anime: "Anime", donghua: "Donghua", manhwa: "Manhwa", manhua: "Manhua" };
     const ORDER = { anime: 0, donghua: 1, manhwa: 2, manhua: 3 };
 
-    let animes = [];   // every title, sorted
+    let animes = [];   // every series, sorted
     let chosen = null; // { id, title, kind }
 
     // Build one collapsible group per kind
@@ -144,7 +152,7 @@
       box.replaceChildren.apply(box, groups);
     }
 
-    // A title was tapped in the picker
+    // A series was tapped in the picker
     function choose(a, k) {
       chosen = { id: a.id, title: a.title, kind: k };
       $("pick").textContent = a.title;
@@ -168,7 +176,7 @@
 
     $("pcancel").onclick = function () { $("picker").close(); };
 
-    // Search inside the picker: hide other titles, open the groups that match
+    // Search inside the picker: hide other series, open the groups that match
     $("psearch").addEventListener("input", function () {
       const q = this.value.trim().toLowerCase();
       document.querySelectorAll(".pgroup").forEach(function (g) {
@@ -199,14 +207,20 @@
       // Show how many files are chosen
       $("file").addEventListener("change", function () {
         const n = this.files.length;
-        $("picked").textContent = n ? n + (n === 1 ? " file chosen." : " files chosen.") : "";
+        let text = n ? n + (n === 1 ? " file chosen." : " files chosen.") : "";
+        if (n > 1) text += " The same title and description will be used for all of them.";
+        $("picked").textContent = text;
       });
 
       $("form").onsubmit = async function (e) {
         e.preventDefault();
         const chosenFiles = Array.prototype.slice.call($("file").files, 0, MAX_FILES);
         if (!chosenFiles.length) { say("Please choose at least one image."); return; }
-        if (!chosen) { say("Please choose a title from the list."); return; }
+        if (!chosen) { say("Please choose a series from the list."); return; }
+
+        const title = $("title").value.trim().slice(0, 80);
+        if (!title) { say("Please write a title for the meme."); return; }
+        const desc = $("desc").value.trim().slice(0, 300) || null;
 
         const good = [];
         const bad = [];
@@ -243,6 +257,8 @@
             anime_id: chosen.id,
             file_url: url,
             file_type: f.type === "image/gif" ? "gif" : "image",
+            title: title,
+            description: desc,
             tags: tags,
             uploader_id: user.id
           });
@@ -269,4 +285,4 @@
     }
   </script>
 </body>
-</html>
+                                                        </html>
