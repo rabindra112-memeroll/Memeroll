@@ -61,7 +61,7 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px 14px 40px; }
 .meme .btn { display: block; border-radius: 0; text-align: center; }
 .empty { text-align: center; padding: 40px 10px; }
 
-/* Top-right menu (Admin / Upload / Log out) */
+/* Top-right menu (Admin / Upload / People / Profile / Contact / Log out) */
 .nav { display: flex; gap: 16px; align-items: center; font-weight: 600; }
 .nav a { color: var(--text); }
 
@@ -96,3 +96,12 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px 14px 40px; }
 .reportbox h2 { margin: 0 0 12px; font-size: 1.15rem; }
 .reportbox .dlgrow { display: flex; gap: 10px; }
 .reportbox .dlgrow .btn { flex: 1; }
+
+/* Footer (added automatically by app.js) */
+.sitefoot {
+  max-width: 1100px; margin: 0 auto; padding: 24px 14px 44px;
+  color: var(--muted); font-size: 0.85rem;
+}
+.sitefoot a { color: var(--muted); }
+.sitefoot a:hover { color: var(--orange); }
+.sitefoot .sep { margin: 0 8px; }
