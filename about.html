@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>About - MemeRoll</title>
+  <meta name="description" content="What MemeRoll is, how uploads are checked, and the rules for posting memes.">
+  <meta name="theme-color" content="#16120f">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    /* Simple text page */
+    .page h1 { font-size: 1.6rem; margin: 4px 0 14px; }
+    .page h2 { font-size: 1.05rem; margin: 22px 0 8px; }
+    .page p, .page li { color: var(--muted); }
+    .page ul { padding-left: 20px; }
+    .page a { color: var(--orange); }
+    .page .end { margin-top: 28px; }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="index.html">MemeRoll</a>
+    <nav id="nav" class="nav"></nav>
+  </header>
+
+  <main class="narrow page">
+    <a class="back" href="index.html">Back to home</a>
+    <h1>About MemeRoll</h1>
+    <p>MemeRoll is a free place to find, download and share memes from anime, donghua, manhwa and manhua.</p>
+
+    <h2>What you can do</h2>
+    <ul>
+      <li>Browse memes by title, or see what is new and most liked.</li>
+      <li>Download any meme and share it with your friends.</li>
+      <li>Upload your own memes, or fan art you have permission to share.</li>
+      <li>Like your favourites, follow other fans, and build your profile.</li>
+    </ul>
+
+    <h2>How uploads work</h2>
+    <p>Every upload is checked by a moderator before it appears on the site. That keeps spam and unsafe content out. Most uploads go live the same day.</p>
+
+    <h2>Rules</h2>
+    <ul>
+      <li>No adult, hateful, violent or illegal content.</li>
+      <li>No spam, and no uploading the same meme again and again.</li>
+      <li>Only upload what you made, or what you have permission to share. Always credit the artist.</li>
+      <li>Respect copyright. If something is yours and should not be here, use the <a href="contact.html">contact form</a>.</li>
+    </ul>
+
+    <h2>Who runs it</h2>
+    <p>MemeRoll is a small independent project, run by one person. It is free to use and may show ads in the future to cover hosting costs.</p>
+
+    <h2>Contact</h2>
+    <p>Questions, ideas or a takedown request? Use the <a href="contact.html">contact form</a>.</p>
+
+    <p class="end"><a href="index.html">Back to MemeRoll</a></p>
+  </main>
+
+  <script src="app.js"></script>
+  <script type="module">
+    import { initNav } from "./auth.js";
+    initNav();
+  </script>
+</body>
+      </html>
