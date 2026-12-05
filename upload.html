@@ -27,10 +27,10 @@
   <main class="narrow">
     <h1>Upload memes</h1>
     <form id="form" class="form">
-      <label>Find anime
-        <input id="filter" type="search" placeholder="Type to filter, e.g. naruto" autocomplete="off">
+      <label>Find title
+        <input id="filter" type="search" placeholder="Type to filter, e.g. naruto or lookism" autocomplete="off">
       </label>
-      <label>Anime
+      <label>Title
         <select id="anime" required></select>
       </label>
       <label>Tags (same for all files, up to 5)
@@ -61,9 +61,14 @@
     const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
     const MAX_FILES = 6;
     const MAX_SIZE = 8 * 1024 * 1024;
+
+    // Groups of the drop-down, in the same order as the home page
+    const KINDS = { anime: "Anime", donghua: "Donghua", manhwa: "Manhwa", manhua: "Manhua" };
+    const ORDER = { anime: 0, donghua: 1, manhwa: 2, manhua: 3 };
+
     let animes = [];
 
-    // Rebuild the drop-down, keeping the current choice when possible
+    // Rebuild the drop-down with kind headings, keeping the current choice
     function fillAnime(q) {
       const sel = $("anime");
       const keep = sel.value;
@@ -71,9 +76,19 @@
       const shown = text
         ? animes.filter(function (a) { return a.title.toLowerCase().includes(text); })
         : animes;
-      sel.replaceChildren.apply(sel, shown.map(function (a) {
-        return el("option", { value: a.id, textContent: a.title });
-      }));
+
+      const groups = [];
+      Object.keys(KINDS).forEach(function (k) {
+        const rows = shown.filter(function (a) { return (a.kind || "anime") === k; });
+        if (!rows.length) return;
+        const group = el("optgroup", { label: KINDS[k] });
+        rows.forEach(function (a) {
+          group.append(el("option", { value: a.id, textContent: a.title }));
+        });
+        groups.push(group);
+      });
+
+      sel.replaceChildren.apply(sel, groups);
       if (Array.prototype.some.call(sel.options, function (o) { return o.value === keep; })) {
         sel.value = keep;
       }
@@ -83,7 +98,13 @@
     if (!user) {
       location.replace("login.html?next=upload.html");
     } else {
-      animes = await db("anime?select=id,title&order=title.asc");
+      // Order: Anime, Donghua, Manhwa, Manhua, then by name
+      const rows = await db("anime?select=id,title,kind&order=title.asc");
+      animes = rows.slice().sort(function (a, b) {
+        const ka = ORDER[a.kind] === undefined ? 9 : ORDER[a.kind];
+        const kb = ORDER[b.kind] === undefined ? 9 : ORDER[b.kind];
+        return ka - kb || a.title.localeCompare(b.title);
+      });
       fillAnime("");
       $("filter").addEventListener("input", function () { fillAnime(this.value); });
 
@@ -111,6 +132,7 @@
           .map(function (t) { return t.trim().toLowerCase().slice(0, 30); })
           .filter(Boolean).slice(0, 5);
         const animeId = Number($("anime").value);
+        if (!animeId) { say("Please choose a title from the list."); return; }
 
         $("go").disabled = true;
         $("bar").hidden = false;
