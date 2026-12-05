@@ -17,7 +17,8 @@ export async function isAdmin() {
 }
 
 // Fills the top-right menu:
-// guests see Contact + Log in, members see Admin + Upload + Profile + Contact + Log out
+// guests see Contact + Log in,
+// members see Admin + Upload + People + Profile + Contact + Log out
 export async function initNav() {
   const nav = document.getElementById("nav");
   if (!nav) return;
@@ -38,9 +39,11 @@ export async function initNav() {
     links.push(el("a", { href: "admin.html", textContent: "Admin" }));
   }
   links.push(el("a", { href: "upload.html", textContent: "Upload" }));
+  // Find people: search accounts and follow them
+  links.push(el("a", { href: "people.html", textContent: "People" }));
   // profile.html without ?u opens your own profile
   links.push(el("a", { href: "profile.html", textContent: "Profile" }));
   links.push(contact);
   links.push(out);
   nav.replaceChildren.apply(nav, links);
-}
+    }
