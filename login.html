@@ -59,9 +59,22 @@
       const creds = { email: $("email").value.trim(), password: $("pass").value };
       const res = signup ? await sb.auth.signUp(creds) : await sb.auth.signInWithPassword(creds);
       $("go").disabled = false;
-      if (res.error) { $("msg").textContent = res.error.message; return; }
+
+      if (res.error) {
+        if (/email not confirmed/i.test(res.error.message)) {
+          $("msg").textContent = "Please confirm your email first. Check your inbox for the link.";
+        } else if (/rate limit/i.test(res.error.message)) {
+          $("msg").textContent = "Too many emails sent. Please try again after an hour.";
+        } else {
+          $("msg").textContent = res.error.message;
+        }
+        return;
+      }
+
+      // Sign up with email confirmation ON gives no session yet
       if (!res.data.session) {
-        $("msg").textContent = "Account created. Please log in now.";
+        $("msg").textContent =
+          "Account created. Check your email and tap the confirmation link, then log in here.";
         return;
       }
       location.replace(next);
