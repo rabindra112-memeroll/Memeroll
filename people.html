@@ -16,6 +16,14 @@
     .ptabs a.on { color: var(--text); border-bottom-color: var(--orange); }
     .ptabs a b { font-weight: 700; }
 
+    /* Search box */
+    .psearch {
+      width: 100%; padding: 11px 14px; margin: 0 0 14px; border-radius: 999px;
+      border: 1px solid var(--line); background: var(--card); color: var(--text);
+      font: inherit;
+    }
+    .psearch::placeholder { color: var(--muted); }
+
     /* One person per row */
     .plist { display: grid; gap: 8px; }
     .prow {
@@ -34,6 +42,7 @@
     .prow .who b, .prow .who span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     h1 { font-size: 1.3rem; margin: 0 0 6px; }
     .pname { color: var(--muted); margin: 0 0 14px; }
+    .findlink { display: inline-block; margin: 0 0 12px; color: var(--orange); font-weight: 600; }
   </style>
 </head>
 <body>
@@ -44,13 +53,18 @@
 
   <main class="narrow">
     <a id="back" class="back" href="index.html">Back</a>
-    <h1 id="title">Followers</h1>
-    <p id="pname" class="pname"></p>
+    <h1 id="title">Find people</h1>
+    <p id="pname" class="pname" hidden></p>
 
-    <div class="ptabs">
+    <div class="ptabs" id="tabs" hidden>
       <a id="tabfoll" href="#">Followers <b id="nfoll">0</b></a>
       <a id="tabfing" href="#">Following <b id="nfing">0</b></a>
     </div>
+
+    <a id="findlink" class="findlink" href="people.html" hidden>Find people</a>
+
+    <input id="q" class="psearch" type="search" hidden
+      placeholder="Search by name or @username" autocomplete="off">
 
     <p id="note" class="note">Loading...</p>
     <div id="list" class="plist"></div>
@@ -81,12 +95,45 @@
       ]);
     }
 
-    async function load() {
-      if (!handle) {
-        $("note").textContent = "Open this page from a profile.";
+    // ---------- Mode 1: find people (no ?u in the URL) ----------
+    async function loadDirectory() {
+      document.title = "Find people - MemeRoll";
+      $("q").hidden = false;
+
+      const res = await sb.from("profiles")
+        .select("id,username,display_name,avatar_url")
+        .order("username", { ascending: true }).limit(200);
+      if (res.error) {
+        $("note").textContent = "Could not load the people: " + res.error.message;
         return;
       }
 
+      const all = res.data || [];
+      function show(text) {
+        const q = (text || "").trim().toLowerCase();
+        const found = q
+          ? all.filter(function (p) {
+              return (p.username || "").toLowerCase().includes(q) ||
+                     (p.display_name || "").toLowerCase().includes(q);
+            })
+          : all;
+
+        if (!found.length) {
+          $("list").replaceChildren();
+          $("note").hidden = false;
+          $("note").textContent = q ? "No one found for \"" + text.trim() + "\"." : "No accounts yet.";
+          return;
+        }
+        $("note").hidden = true;
+        $("list").replaceChildren.apply($("list"), found.map(row));
+      }
+
+      $("q").addEventListener("input", function () { show(this.value); });
+      show("");
+    }
+
+    // ---------- Mode 2: followers / following of one profile ----------
+    async function loadList() {
       const res = await sb.from("profiles").select("id,username,display_name")
         .eq("username", handle).maybeSingle();
       if (res.error) {
@@ -103,7 +150,10 @@
         (p.display_name || "@" + p.username) + " - MemeRoll";
       $("title").textContent = type === "followers" ? "Followers" : "Following";
       $("pname").textContent = (p.display_name || p.username) + " (@" + p.username + ")";
+      $("pname").hidden = false;
       $("back").href = "profile.html?u=" + encodeURIComponent(p.username);
+      $("tabs").hidden = false;
+      $("findlink").hidden = false;
 
       // Counts for both tabs
       const [nfoll, nfing] = await Promise.all([
@@ -147,7 +197,11 @@
       $("list").replaceChildren.apply($("list"), (people.data || []).map(row));
     }
 
-    load();
+    if (handle) {
+      await loadList();
+    } else {
+      await loadDirectory();
+    }
   </script>
 </body>
 </html>
