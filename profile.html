@@ -36,6 +36,21 @@
     .pcard img, .pcard video { display: block; width: 100%; height: auto; }
     .pcard .cap { padding: 8px 10px; font-size: 0.8rem; color: var(--muted); }
     .pcard .cap b { display: block; color: var(--text); font-weight: 600; margin-bottom: 2px; }
+
+    /* Edit profile popup */
+    .pbox {
+      width: min(94vw, 460px); max-height: 88vh; padding: 16px;
+      border-radius: 12px; border: 1px solid var(--line);
+      background: var(--bg); color: var(--text);
+    }
+    .pbox::backdrop { background: rgba(0, 0, 0, 0.65); }
+    .pbox h2 { margin: 0 0 12px; font-size: 1.1rem; }
+    .pbox .form { gap: 12px; }
+    .pbox .form label { font-size: 0.9rem; }
+    .pbox .dlgrow { display: flex; gap: 10px; margin-top: 4px; }
+    .pbox .dlgrow .btn { flex: 1; }
+    .pbox .note { margin: 0; font-size: 0.88rem; }
+    .pbox .note.bad { color: #ff8b7a; }
   </style>
 </head>
 <body>
@@ -57,6 +72,31 @@
     <p id="empty" class="note" hidden>No memes yet.</p>
   </main>
 
+  <!-- Edit profile: name, username, bio, picture -->
+  <dialog id="pbox" class="pbox">
+    <h2>Edit profile</h2>
+    <form id="pform" class="form">
+      <label>Profile picture (optional, max 2 MB)
+        <input id="ppic" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
+      </label>
+      <label>Display name
+        <input id="pname" type="text" maxlength="40" placeholder="Your name" required>
+      </label>
+      <label>Username
+        <input id="puser" type="text" maxlength="20" placeholder="kunuplayz"
+          autocapitalize="none" autocomplete="off" required>
+      </label>
+      <label>Bio (up to 200 characters)
+        <textarea id="pbio" rows="3" maxlength="200" placeholder="A line about you"></textarea>
+      </label>
+      <p id="phint" class="note"></p>
+      <div class="dlgrow">
+        <button id="pcancel" class="btn grey" type="button">Cancel</button>
+        <button id="psave" class="btn" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="app.js"></script>
   <script type="module">
     import { sb, getUser, initNav } from "./auth.js";
@@ -66,6 +106,12 @@
     const note = $("note");
     let handle = (new URLSearchParams(location.search).get("u") || "").trim().toLowerCase();
     const user = await getUser();
+
+    // Image rules for the profile picture
+    const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
+    const MAX_PFP = 2 * 1024 * 1024;
+
+    let me = null; // the profile shown on this page
 
     // Open your own profile when no username is given
     async function openOwnProfile() {
@@ -104,6 +150,98 @@
       ]);
     }
 
+    // Small text inside the edit popup
+    function hint(text, bad) {
+      $("phint").textContent = text || "";
+      $("phint").className = bad ? "note bad" : "note";
+    }
+
+    // Fill the edit popup with the current values and open it
+    function openEditor() {
+      $("pname").value = me.display_name || "";
+      $("puser").value = me.username || "";
+      $("pbio").value = me.bio || "";
+      $("ppic").value = "";
+      hint("");
+      $("pbox").showModal();
+    }
+
+    // Save button: check, upload the picture if any, update the row
+    async function saveProfile(e) {
+      e.preventDefault();
+      if (!user || !me) return;
+
+      const name = $("pname").value.trim();
+      const uname = $("puser").value.trim().toLowerCase();
+      const bio = $("pbio").value.trim();
+      const pic = $("ppic").files[0] || null;
+
+      if (!name) { hint("Please write a display name.", true); return; }
+      if (!/^[a-z0-9._]{3,20}$/.test(uname)) {
+        hint("Username: 3-20 characters, only a-z, 0-9, dot and underscore.", true);
+        return;
+      }
+      if (pic) {
+        if (!EXT[pic.type]) { hint("Picture must be JPG, PNG, WEBP or GIF.", true); return; }
+        if (pic.size > MAX_PFP) { hint("Picture is bigger than 2 MB.", true); return; }
+      }
+
+      $("psave").disabled = true;
+      hint("Saving...");
+
+      // Username must be free (yours is fine)
+      if (uname !== me.username) {
+        const taken = await sb.from("profiles").select("id")
+          .eq("username", uname).neq("id", user.id).maybeSingle();
+        if (taken.error) {
+          hint("Could not check the username: " + taken.error.message, true);
+          $("psave").disabled = false;
+          return;
+        }
+        if (taken.data) {
+          hint("That username is already taken.", true);
+          $("psave").disabled = false;
+          return;
+        }
+      }
+
+      // Upload the new picture to avatars/<your id>/avatar.<ext>
+      let avatarUrl = me.avatar_url || null;
+      if (pic) {
+        const path = user.id + "/avatar." + EXT[pic.type];
+        const up = await sb.storage.from("avatars").upload(path, pic, {
+          upsert: true,
+          contentType: pic.type
+        });
+        if (up.error) {
+          hint("Picture upload failed: " + up.error.message, true);
+          $("psave").disabled = false;
+          return;
+        }
+        avatarUrl = sb.storage.from("avatars").getPublicUrl(path).data.publicUrl +
+          "?v=" + Date.now();
+      }
+
+      const upd = await sb.from("profiles").update({
+        display_name: name,
+        username: uname,
+        bio: bio || null,
+        avatar_url: avatarUrl
+      }).eq("id", user.id);
+
+      if (upd.error) {
+        hint("Could not save: " + upd.error.message, true);
+        $("psave").disabled = false;
+        return;
+      }
+
+      // Reload the page with the (possibly new) username
+      location.replace("profile.html?u=" + encodeURIComponent(uname));
+    }
+
+    $("pform").onsubmit = saveProfile;
+    $("pcancel").onclick = function () { $("pbox").close(); };
+
     // Load the profile, its numbers and its memes
     async function loadProfile() {
       const res = await sb.from("profiles")
@@ -121,6 +259,7 @@
       }
 
       const p = res.data;
+      me = p;
       document.title = (p.display_name || "@" + p.username) + " - MemeRoll";
 
       const [posts, followers, following, memes] = await Promise.all([
@@ -166,11 +305,11 @@
 
       const acts = $("acts");
 
-      // Your own profile: nothing to follow
+      // Your own profile: edit it, no follow button
       if (user && user.id === p.id) {
-        acts.replaceChildren(
-          el("button", { type: "button", className: "btn grey", textContent: "This is you" })
-        );
+        const editBtn = el("button", { type: "button", className: "btn", textContent: "Edit profile" });
+        editBtn.onclick = openEditor;
+        acts.replaceChildren(editBtn);
         acts.hidden = false;
       } else {
         // Is this profile already followed?
@@ -230,4 +369,4 @@
     }
   </script>
 </body>
-                         </html>
+  </html>
