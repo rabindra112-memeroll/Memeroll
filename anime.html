@@ -8,6 +8,17 @@
   <meta name="theme-color" content="#16120f">
   <link rel="stylesheet" href="style.css">
   <style>
+    /* Title + description above the buttons */
+    .meme .cap { padding: 8px 10px 2px; }
+    .meme .cap b { display: block; font-size: 0.9rem; line-height: 1.3; }
+    .meme .cap p {
+      margin: 3px 0 0; font-size: 0.8rem; color: var(--muted);
+      display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .meme .by { padding: 0 10px 8px; font-size: 0.78rem; color: var(--muted); }
+    .meme .by a { color: var(--orange); font-weight: 600; }
+
     /* Action row under each meme: Download + heart, then the counts */
     .meme .acts { display: flex; }
     .meme .acts .btn { flex: 1; border-radius: 0; }
@@ -103,6 +114,9 @@
     // The memes this user already liked (ids only)
     const myLikes = new Set();
 
+    // Uploader profiles: id -> { username, display_name }
+    const people = new Map();
+
     // Open the popup, or send a guest to the login page first
     function askReport(m) {
       if (!user) {
@@ -189,7 +203,29 @@
     function memeCard(m) {
       const media = m.file_type === "video"
         ? el("video", { src: m.file_url, controls: true, playsInline: true, preload: "metadata" })
-        : el("img", { src: m.file_url, alt: "Meme", loading: "lazy" });
+        : el("img", { src: m.file_url, alt: m.title || "Meme", loading: "lazy" });
+
+      const parts = [media];
+
+      // Meme title and description (old memes may have neither)
+      if (m.title || m.description) {
+        const cap = el("div", { className: "cap" });
+        if (m.title) cap.append(el("b", { textContent: m.title }));
+        if (m.description) cap.append(el("p", { textContent: m.description }));
+        parts.push(cap);
+      }
+
+      // Who uploaded it, linked to that profile
+      const who = m.uploader_id ? people.get(m.uploader_id) : null;
+      if (who) {
+        parts.push(el("div", { className: "by" }, [
+          document.createTextNode("by "),
+          el("a", {
+            href: "profile.html?u=" + encodeURIComponent(who.username),
+            textContent: "@" + who.username
+          })
+        ]));
+      }
 
       const label = el("div", {
         className: "counts",
@@ -218,12 +254,8 @@
       const rep = el("button", { type: "button", className: "report", textContent: "Report" });
       rep.onclick = function () { askReport(m); };
 
-      return el("div", { className: "meme" }, [
-        media,
-        el("div", { className: "acts" }, [down, like]),
-        label,
-        rep
-      ]);
+      parts.push(el("div", { className: "acts" }, [down, like]), label, rep);
+      return el("div", { className: "meme" }, parts);
     }
 
     // Put the memes on screen in the chosen order
@@ -263,12 +295,25 @@
 
           // Only approved memes come back (the database rules enforce this)
           rows = await db("memes?anime_id=eq." + id +
-            "&status=eq.approved&select=id,file_url,file_type,like_count,download_count" +
-            "&order=created_at.desc");
+            "&status=eq.approved&select=id,file_url,file_type,like_count,download_count," +
+            "title,description,uploader_id&order=created_at.desc");
           if (!rows.length) {
             note.textContent = "No memes for this anime yet. Uploads are coming soon.";
           } else {
             note.hidden = true;
+
+            // Uploader names for the "by @name" line
+            const ids = [];
+            rows.forEach(function (m) {
+              if (m.uploader_id && ids.indexOf(m.uploader_id) === -1) ids.push(m.uploader_id);
+            });
+            if (ids.length) {
+              const pr = await sb.from("profiles")
+                .select("id,username,display_name").in("id", ids);
+              if (!pr.error) {
+                (pr.data || []).forEach(function (p) { people.set(p.id, p); });
+              }
+            }
 
             // Which of these memes did the logged-in user already like?
             if (user) {
