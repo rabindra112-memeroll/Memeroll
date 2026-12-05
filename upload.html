@@ -16,6 +16,46 @@
       height: 100%; width: 0%; background: var(--orange);
       transition: width 0.2s ease;
     }
+
+    /* Title picker button */
+    .field { display: grid; gap: 6px; }
+    .fieldlabel { color: var(--muted); font-size: 0.95rem; }
+    .pick { width: 100%; text-align: left; }
+
+    /* Title picker popup: one collapsible group per kind */
+    .pickbox {
+      width: min(94vw, 460px); max-height: 86vh; padding: 14px;
+      border-radius: 12px; border: 1px solid var(--line);
+      background: var(--bg); color: var(--text);
+    }
+    .pickbox::backdrop { background: rgba(0, 0, 0, 0.65); }
+    .pickbox h2 { margin: 0 0 10px; font-size: 1.1rem; }
+    #psearch {
+      width: 100%; padding: 10px 12px; border-radius: 8px; margin: 0 0 10px;
+      border: 1px solid var(--line); background: var(--card); color: var(--text);
+      font: inherit;
+    }
+    #psearch::placeholder { color: var(--muted); }
+    .plist { display: grid; gap: 6px; overflow-y: auto; max-height: 64vh; }
+    .pgroup {
+      border: 1px solid var(--line); border-radius: 8px;
+      overflow: hidden; background: var(--card);
+    }
+    .pgroup summary {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 11px 12px; font-weight: 700; cursor: pointer; list-style: none;
+    }
+    .pgroup summary::-webkit-details-marker { display: none; }
+    .pgroup summary::after { content: "\25BE"; color: var(--muted); }
+    .pgroup[open] summary::after { content: "\25B4"; }
+    .pitems { max-height: 40vh; overflow-y: auto; border-top: 1px solid var(--line); }
+    .pitem {
+      display: block; width: 100%; text-align: left; padding: 10px 12px;
+      border: 0; border-bottom: 1px solid var(--line); background: transparent;
+      color: var(--text); font: inherit; cursor: pointer;
+    }
+    .pitem:last-child { border-bottom: 0; }
+    .pitem.on { color: var(--orange); font-weight: 700; }
   </style>
 </head>
 <body>
@@ -27,12 +67,11 @@
   <main class="narrow">
     <h1>Upload memes</h1>
     <form id="form" class="form">
-      <label>Find title
-        <input id="filter" type="search" placeholder="Type to filter, e.g. naruto or lookism" autocomplete="off">
-      </label>
-      <label>Title
-        <select id="anime" required></select>
-      </label>
+      <div class="field">
+        <span class="fieldlabel">Title</span>
+        <button id="pick" class="btn grey pick" type="button">Choose a title</button>
+        <p id="pickedkind" class="note"></p>
+      </div>
       <label>Tags (same for all files, up to 5)
         <input id="tags" type="text" maxlength="100" placeholder="funny, relatable">
       </label>
@@ -51,6 +90,16 @@
     </form>
   </main>
 
+  <!-- Title picker: Anime / Donghua / Manhwa / Manhua groups, tap to open -->
+  <dialog id="picker" class="pickbox">
+    <h2>Choose a title</h2>
+    <input id="psearch" type="search" placeholder="Search, e.g. naruto or lookism" autocomplete="off">
+    <div id="plist" class="plist"></div>
+    <div class="dlgrow">
+      <button id="pcancel" class="btn grey" type="button">Cancel</button>
+    </div>
+  </dialog>
+
   <script src="app.js"></script>
   <script type="module">
     import { sb, getUser, initNav } from "./auth.js";
@@ -62,37 +111,77 @@
     const MAX_FILES = 6;
     const MAX_SIZE = 8 * 1024 * 1024;
 
-    // Groups of the drop-down, in the same order as the home page
+    // Groups, in the same order as the home page
     const KINDS = { anime: "Anime", donghua: "Donghua", manhwa: "Manhwa", manhua: "Manhua" };
     const ORDER = { anime: 0, donghua: 1, manhwa: 2, manhua: 3 };
 
-    let animes = [];
+    let animes = [];   // every title, sorted
+    let chosen = null; // { id, title, kind }
 
-    // Rebuild the drop-down with kind headings, keeping the current choice
-    function fillAnime(q) {
-      const sel = $("anime");
-      const keep = sel.value;
-      const text = (q || "").trim().toLowerCase();
-      const shown = text
-        ? animes.filter(function (a) { return a.title.toLowerCase().includes(text); })
-        : animes;
-
+    // Build one collapsible group per kind
+    function buildPicker() {
+      const box = $("plist");
       const groups = [];
       Object.keys(KINDS).forEach(function (k) {
-        const rows = shown.filter(function (a) { return (a.kind || "anime") === k; });
+        const rows = animes.filter(function (a) { return (a.kind || "anime") === k; });
         if (!rows.length) return;
-        const group = el("optgroup", { label: KINDS[k] });
-        rows.forEach(function (a) {
-          group.append(el("option", { value: a.id, textContent: a.title }));
-        });
-        groups.push(group);
-      });
 
-      sel.replaceChildren.apply(sel, groups);
-      if (Array.prototype.some.call(sel.options, function (o) { return o.value === keep; })) {
-        sel.value = keep;
-      }
+        const items = el("div", { className: "pitems" });
+        rows.forEach(function (a) {
+          const b = el("button", { type: "button", className: "pitem", textContent: a.title });
+          b.dataset.kind = k;
+          b.dataset.title = a.title.toLowerCase();
+          b.onclick = function () { choose(a, k); };
+          items.append(b);
+        });
+
+        const d = el("details", { className: "pgroup" }, [
+          el("summary", { textContent: KINDS[k] + " (" + rows.length + ")" }),
+          items
+        ]);
+        groups.push(d);
+      });
+      box.replaceChildren.apply(box, groups);
     }
+
+    // A title was tapped in the picker
+    function choose(a, k) {
+      chosen = { id: a.id, title: a.title, kind: k };
+      $("pick").textContent = a.title;
+      $("pickedkind").textContent = KINDS[k];
+      $("picker").close();
+      document.querySelectorAll(".pitem").forEach(function (b) {
+        b.classList.toggle("on", b.textContent === a.title && b.dataset.kind === k);
+      });
+    }
+
+    // Open the picker fresh: no search, all groups closed
+    $("pick").onclick = function () {
+      $("psearch").value = "";
+      document.querySelectorAll(".pgroup").forEach(function (g) {
+        g.hidden = false;
+        g.open = false;
+      });
+      document.querySelectorAll(".pitem").forEach(function (b) { b.hidden = false; });
+      $("picker").showModal();
+    };
+
+    $("pcancel").onclick = function () { $("picker").close(); };
+
+    // Search inside the picker: hide other titles, open the groups that match
+    $("psearch").addEventListener("input", function () {
+      const q = this.value.trim().toLowerCase();
+      document.querySelectorAll(".pgroup").forEach(function (g) {
+        let any = false;
+        g.querySelectorAll(".pitem").forEach(function (b) {
+          const hit = !q || b.dataset.title.includes(q);
+          b.hidden = !hit;
+          if (hit) any = true;
+        });
+        g.hidden = !any;
+        g.open = Boolean(q) && any;
+      });
+    });
 
     const user = await getUser();
     if (!user) {
@@ -105,8 +194,7 @@
         const kb = ORDER[b.kind] === undefined ? 9 : ORDER[b.kind];
         return ka - kb || a.title.localeCompare(b.title);
       });
-      fillAnime("");
-      $("filter").addEventListener("input", function () { fillAnime(this.value); });
+      buildPicker();
 
       // Show how many files are chosen
       $("file").addEventListener("change", function () {
@@ -116,12 +204,13 @@
 
       $("form").onsubmit = async function (e) {
         e.preventDefault();
-        const chosen = Array.prototype.slice.call($("file").files, 0, MAX_FILES);
-        if (!chosen.length) { say("Please choose at least one image."); return; }
+        const chosenFiles = Array.prototype.slice.call($("file").files, 0, MAX_FILES);
+        if (!chosenFiles.length) { say("Please choose at least one image."); return; }
+        if (!chosen) { say("Please choose a title from the list."); return; }
 
         const good = [];
         const bad = [];
-        chosen.forEach(function (f) {
+        chosenFiles.forEach(function (f) {
           if (!EXT[f.type]) bad.push(f.name + " (not JPG/PNG/WEBP/GIF)");
           else if (f.size > MAX_SIZE) bad.push(f.name + " (bigger than 8 MB)");
           else good.push(f);
@@ -131,8 +220,6 @@
         const tags = $("tags").value.split(",")
           .map(function (t) { return t.trim().toLowerCase().slice(0, 30); })
           .filter(Boolean).slice(0, 5);
-        const animeId = Number($("anime").value);
-        if (!animeId) { say("Please choose a title from the list."); return; }
 
         $("go").disabled = true;
         $("bar").hidden = false;
@@ -153,7 +240,7 @@
           const url = sb.storage.from("memes").getPublicUrl(path).data.publicUrl;
           // New memes are always "pending" until the admin approves them
           const ins = await sb.from("memes").insert({
-            anime_id: animeId,
+            anime_id: chosen.id,
             file_url: url,
             file_type: f.type === "image/gif" ? "gif" : "image",
             tags: tags,
@@ -167,7 +254,7 @@
         $("go").disabled = false;
 
         const lines = [];
-        if (done) lines.push(done + (done === 1 ? " meme sent" : " memes sent") + " for approval.");
+        if (done) lines.push(done + (done === 1 ? " meme sent" : " memes sent") + " for approval to " + chosen.title + ".");
         if (bad.length) lines.push("Skipped: " + bad.join(", "));
         if (failed.length) lines.push("Failed: " + failed.join(", "));
         say(lines.join(" "));
