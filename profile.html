@@ -20,11 +20,12 @@
     .handle { color: var(--muted); }
     .bio { margin: 4px 0 14px; white-space: pre-wrap; }
 
-    /* Posts / followers / following */
+    /* Posts / followers / following (followers and following are links) */
     .numbers { display: flex; gap: 24px; margin: 0 0 14px; }
-    .numbers div { display: grid; }
+    .numbers div, .numbers a { display: grid; }
     .numbers b { font-size: 1.05rem; }
     .numbers span { font-size: 0.78rem; color: var(--muted); }
+    .numbers a:hover b, .numbers a:hover span { color: var(--orange); }
 
     .pacts { display: flex; gap: 10px; margin-bottom: 20px; }
     .pacts .btn { flex: 1; text-align: center; }
@@ -290,11 +291,22 @@
       );
       head.hidden = false;
 
-      const followerNum = el("b", { textContent: String(followers.count || 0) });
+      // Followers and Following open the people list
+      const peopleBase = "people.html?u=" + encodeURIComponent(p.username) + "&t=";
+
       $("numbers").replaceChildren(
-        el("div", {}, [el("b", { textContent: String(posts.count || 0) }), el("span", { textContent: "Posts" })]),
-        el("div", {}, [followerNum, el("span", { textContent: "Followers" })]),
-        el("div", {}, [el("b", { textContent: String(following.count || 0) }), el("span", { textContent: "Following" })])
+        el("div", {}, [
+          el("b", { textContent: String(posts.count || 0) }),
+          el("span", { textContent: "Posts" })
+        ]),
+        el("a", { href: peopleBase + "followers" }, [
+          el("b", { textContent: String(followers.count || 0) }),
+          el("span", { textContent: "Followers" })
+        ]),
+        el("a", { href: peopleBase + "following" }, [
+          el("b", { textContent: String(following.count || 0) }),
+          el("span", { textContent: "Following" })
+        ])
       );
       $("numbers").hidden = false;
 
@@ -343,8 +355,6 @@
           following = !following;
           followBtn.textContent = following ? "Following" : "Follow";
           followBtn.className = following ? "btn grey" : "btn";
-          const now = Math.max(0, (Number(followerNum.textContent) || 0) + (following ? 1 : -1));
-          followerNum.textContent = String(now);
         };
 
         acts.replaceChildren(followBtn);
@@ -369,4 +379,4 @@
     }
   </script>
 </body>
-  </html>
+        </html>
