@@ -42,8 +42,8 @@
     /* Your own cards: status badge and the Edit button (only you see these) */
     .pcard .cap + .prow { margin-top: -4px; }
     .prow {
-      display: flex; align-items: center; justify-content: space-between;
-      gap: 8px; padding: 0 10px 10px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 4px 10px; padding: 0 10px 10px;
     }
     .pbadge {
       font-size: 0.68rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
@@ -54,8 +54,18 @@
     .pedit {
       border: 0; background: transparent; color: var(--orange);
       font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; padding: 2px 0;
+      white-space: nowrap;
     }
     .pedit:hover { color: var(--text); }
+    .pbtns { display: flex; gap: 12px; align-items: center; margin-left: auto; }
+    .pdel {
+      border: 0; background: transparent; color: #ff8b7a;
+      font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; padding: 2px 0;
+      white-space: nowrap;
+    }
+    .pdel:hover { color: var(--text); }
+    /* Why the admin rejected it (only you see this) */
+    .cap .why { color: #ff8b7a; display: block; margin-top: 4px; }
     #saved { margin: 0 0 12px; }
 
     /* Edit profile popup */
@@ -174,7 +184,7 @@
 
     // Columns your own cards need (status and tags are for you only)
     const OWN_FIELDS = "id,anime_id,file_url,file_type,title,description,tags,post_type," +
-      "status,like_count,download_count,created_at";
+      "status,reject_reason,like_count,download_count,created_at";
 
     // Open your own profile when no username is given
     async function openOwnProfile() {
@@ -311,17 +321,21 @@
         ? el("video", { src: m.file_url, muted: true, playsInline: true, preload: "metadata" })
         : el("img", { src: m.file_url, alt: m.title || "Meme", loading: "lazy" });
 
-      const link = el("a", { className: "plink", href: "anime.html?id=" + m.anime_id +
-        (m.post_type === "fanart" ? "&t=fanart" : "") }, [
-        media,
-        el("div", { className: "cap" }, [
-          el("b", { textContent: m.title || "Untitled" }),
-          el("span", {
-            textContent: (m.post_type === "fanart" ? "Fanart \u00B7 " : "") +
-              "\u2665 " + (m.like_count || 0) + " \u00B7 \u2193 " + (m.download_count || 0)
-          })
-        ])
+      const cap = el("div", { className: "cap" }, [
+        el("b", { textContent: m.title || "Untitled" }),
+        el("span", {
+          textContent: (m.post_type === "fanart" ? "Fanart \u00B7 " : "") +
+            "\u2665 " + (m.like_count || 0) + " \u00B7 \u2193 " + (m.download_count || 0)
+        })
       ]);
+
+      // A rejected post shows the reason the admin wrote
+      if (m.status === "rejected" && m.reject_reason) {
+        cap.append(el("span", { className: "why", textContent: "Rejected: " + m.reject_reason }));
+      }
+
+      const link = el("a", { className: "plink", href: "anime.html?id=" + m.anime_id +
+        (m.post_type === "fanart" ? "&t=fanart" : "") }, [media, cap]);
 
       const row = el("div", { className: "prow" });
 
@@ -334,9 +348,17 @@
         row.append(el("span", {}));
       }
 
+      const btns = el("div", { className: "pbtns" });
+
       const btn = el("button", { type: "button", className: "pedit", textContent: "Edit" });
       btn.onclick = function () { openPost(m); };
-      row.append(btn);
+      btns.append(btn);
+
+      const del = el("button", { type: "button", className: "pdel", textContent: "Delete" });
+      del.onclick = function () { deletePost(m); };
+      btns.append(del);
+
+      row.append(btns);
 
       return el("div", { className: "pcard" }, [link, row]);
     }
@@ -450,6 +472,36 @@
       await loadPosts();
     };
 
+    // Delete one of your own posts: the picture, then the row
+    async function deletePost(m) {
+      if (!confirm("Delete this post for ever? The picture is removed too.")) return;
+
+      try {
+        const clean = (m.file_url || "").split("?")[0];
+        const marker = "/memes/";
+        const i = clean.indexOf(marker);
+        if (i !== -1) {
+          await sb.storage.from("memes").remove([clean.slice(i + marker.length)]);
+        }
+      } catch (e) {
+        // the file may stay behind; the post still gets removed below
+      }
+
+      const res = await sb.from("memes").delete().eq("id", m.id);
+      if (res.error) {
+        alert("Could not delete the post: " + res.error.message);
+        return;
+      }
+
+      // One post less in the "Posts" number
+      const num = $("numbers").querySelector("b");
+      if (num) num.textContent = String(Math.max(0, Number(num.textContent) - 1));
+
+      $("saved").textContent = "Post deleted.";
+      $("saved").hidden = false;
+      await loadPosts();
+    }
+
     // Your posts: approved, pending and rejected, newest first
     async function loadPosts() {
       if (!me) return;
@@ -490,8 +542,9 @@
 
       const p = res.data;
       me = p;
-      isMine = Boolean(user && user.id === p.id);
       document.title = (p.display_name || "@" + p.username) + " - MemeRoll";
+
+      isMine = Boolean(user && user.id === p.id);
 
       // Other people only see approved posts
       const memes = isMine ? { data: [] } : await sb.from("memes")
@@ -499,9 +552,13 @@
         .eq("uploader_id", p.id).eq("status", "approved")
         .order("created_at", { ascending: false }).limit(60);
 
+      // Your own number counts every post; other people see only approved ones
+      let countQuery = sb.from("memes").select("id", { count: "exact", head: true })
+        .eq("uploader_id", p.id);
+      if (!isMine) countQuery = countQuery.eq("status", "approved");
+
       const [posts, followers, following] = await Promise.all([
-        sb.from("memes").select("id", { count: "exact", head: true })
-          .eq("uploader_id", p.id).eq("status", "approved"),
+        countQuery,
         sb.from("follows").select("follower_id", { count: "exact", head: true })
           .eq("following_id", p.id),
         sb.from("follows").select("following_id", { count: "exact", head: true })
@@ -550,7 +607,7 @@
       const acts = $("acts");
 
       // Your own profile: edit it, no follow button
-      if (isMine) {
+      if (user && user.id === p.id) {
         const editBtn = el("button", { type: "button", className: "btn", textContent: "Edit profile" });
         editBtn.onclick = openEditor;
         acts.replaceChildren(editBtn);
@@ -615,4 +672,4 @@
     }
   </script>
 </body>
-  </html>
+        </html>
