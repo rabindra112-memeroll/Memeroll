@@ -31,6 +31,17 @@
     }
     .meme .like .heart { font-size: 1.1rem; line-height: 1; }
     .meme .like .num { font-size: 0.7rem; font-weight: 700; }
+    .meme .share {
+      flex: 0 0 56px; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 1px;
+      border: 0; border-left: 1px solid var(--line);
+      background: var(--card); color: var(--muted);
+      font: inherit; cursor: pointer;
+    }
+    .meme .share .ico { font-size: 1.05rem; line-height: 1; }
+    .meme .share .num { font-size: 0.65rem; font-weight: 700; }
+    .meme .share:hover { color: var(--orange); }
+    .meme .share:disabled { opacity: 0.6; }
     .meme .like.on { color: var(--orange); }
     .meme .like:disabled { opacity: 0.6; }
     .meme .counts { padding: 6px 10px; font-size: 0.78rem; color: var(--muted); }
@@ -110,6 +121,7 @@
     let busy = false;   // stops many counts from fast taps
     let rows = [];      // memes of this anime
     let order = "new";  // newest | likes | downloads
+    let animeName = ""; // title of this anime, used in share text
 
     // The memes this user already liked (ids only)
     const myLikes = new Set();
@@ -199,6 +211,40 @@
       heart.textContent = on ? "\u2661" : "\u2665";
     }
 
+    // Share this meme: the picture itself when the phone allows it,
+    // otherwise the page link. Works with WhatsApp, Instagram and so on.
+    async function shareMeme(m, btn) {
+      const page = "https://rabindra112-memeroll.github.io/Memeroll/anime.html?id=" + id;
+      const text = (m.title || "Meme") + " \u00B7 " + (animeName || "MemeRoll") + "\n" + page;
+      btn.disabled = true;
+      try {
+        if (m.file_type !== "video" && navigator.canShare) {
+          try {
+            const res = await fetch(m.file_url);
+            const blob = await res.blob();
+            const ext = (blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
+            const file = new File([blob], "memeroll-" + m.id + "." + ext, { type: blob.type });
+            if (navigator.canShare({ files: [file] })) {
+              await navigator.share({ files: [file], text: text });
+              return;
+            }
+          } catch (e) {
+            // picture sharing not possible: try the plain link below
+          }
+        }
+        if (navigator.share) {
+          await navigator.share({ title: "MemeRoll", text: text });
+        } else {
+          await navigator.clipboard.writeText(text);
+          alert("Link copied. Paste it in WhatsApp or anywhere.");
+        }
+      } catch (e) {
+        // the visitor closed the share sheet: nothing to do
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
     // Build one meme card
     function memeCard(m) {
       const media = m.file_type === "video"
@@ -251,10 +297,20 @@
       }, [heart, num]);
       like.onclick = function () { toggleLike(m, like, heart, num); };
 
+      const share = el("button", {
+        type: "button",
+        className: "share",
+        title: "Share this meme"
+      }, [
+        el("span", { className: "ico", textContent: "\u2197" }),
+        el("span", { className: "num", textContent: "Share" })
+      ]);
+      share.onclick = function () { shareMeme(m, share); };
+
       const rep = el("button", { type: "button", className: "report", textContent: "Report" });
       rep.onclick = function () { askReport(m); };
 
-      parts.push(el("div", { className: "acts" }, [down, like]), label, rep);
+      parts.push(el("div", { className: "acts" }, [down, share, like]), label, rep);
       return el("div", { className: "meme" }, parts);
     }
 
@@ -287,6 +343,7 @@
           note.textContent = "Anime not found.";
         } else {
           const anime = found[0];
+          animeName = anime.title;
           document.title = anime.title + " memes - MemeRoll";
           hero.replaceChildren(
             el("img", { src: anime.poster_url || "", alt: "" }),
@@ -336,4 +393,4 @@
     }
   </script>
 </body>
-</html>
+  </html>
