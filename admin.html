@@ -69,6 +69,11 @@
         <strong>Edit</strong> works on every card: pending, approved or rejected.
         Use it to fix a wrong type (meme / fanart), series, title, description or tags.
       </p>
+      <p class="note">
+        <strong>Approve</strong> and <strong>Reject</strong> work everywhere too:
+        an approved post can be rejected later, and a rejected one can be approved again.
+        Rejecting asks for a short reason that the uploader sees on their profile.
+      </p>
 
       <h2>Add anime</h2>
       <form id="addform" class="form addbox">
@@ -288,10 +293,16 @@
 
       const row = el("div", { className: "row" });
       row.append(actionButton("Edit", "btn grey", function () { openEdit(m); return Promise.resolve(); }));
-      if (kind === "pending") {
+
+      // Status buttons follow the post, not the list:
+      // pending -> Approve + Reject, approved -> Reject, rejected -> Approve
+      if (m.status !== "approved") {
         row.append(actionButton("Approve", "btn", function () { return setStatus(m, "approved"); }));
+      }
+      if (m.status !== "rejected") {
         row.append(actionButton("Reject", "btn grey", function () { return setStatus(m, "rejected"); }));
       }
+
       row.append(actionButton("Delete", "btn red", function () { return removeMeme(m); }));
       if (m.uploader_id) {
         row.append(actionButton("Ban uploader", "btn grey", function () {
@@ -675,4 +686,4 @@
     }
   </script>
 </body>
-                                              </html>
+        </html>
