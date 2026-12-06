@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Upload a meme - MemeRoll</title>
+  <title>Upload - MemeRoll</title>
   <meta name="theme-color" content="#16120f">
   <link rel="stylesheet" href="style.css">
   <style>
@@ -16,6 +16,20 @@
       height: 100%; width: 0%; background: var(--orange);
       transition: width 0.2s ease;
     }
+
+    /* Meme / Fanart choice at the top */
+    .types { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .typebtn {
+      padding: 14px 10px; border-radius: 10px; border: 1px solid var(--line);
+      background: var(--card); color: var(--text); font: inherit;
+      font-weight: 700; cursor: pointer; text-align: center;
+    }
+    .typebtn .ico { display: block; font-size: 1.3rem; line-height: 1.3; }
+    .typebtn .sub {
+      display: block; font-weight: 500; font-size: 0.75rem;
+      color: var(--muted); margin-top: 3px; line-height: 1.3;
+    }
+    .typebtn.on { border-color: var(--orange); color: var(--orange); }
 
     /* Series picker button */
     .field { display: grid; gap: 6px; }
@@ -65,20 +79,34 @@
   </header>
 
   <main class="narrow">
-    <h1>Upload memes</h1>
+    <h1>Upload</h1>
     <form id="form" class="form">
+      <div class="field">
+        <span class="fieldlabel">What are you uploading?</span>
+        <div class="types">
+          <button id="tmeme" class="typebtn on" type="button" data-type="meme">
+            <span class="ico">&#128514;</span> Meme
+            <span class="sub">Funny picture, screenshot or edit</span>
+          </button>
+          <button id="tfan" class="typebtn" type="button" data-type="fanart">
+            <span class="ico">&#127912;</span> Fanart
+            <span class="sub">A drawing or painting</span>
+          </button>
+        </div>
+        <p id="typehint" class="note">A meme is a funny picture, screenshot, template or edit of a series.</p>
+      </div>
       <div class="field">
         <span class="fieldlabel">Series</span>
         <button id="pick" class="btn grey pick" type="button">Choose a series</button>
         <p id="pickedkind" class="note"></p>
       </div>
-      <label>Meme title (up to 80 characters)
+      <label><span id="titlelabel">Meme title (up to 80 characters)</span>
         <input id="title" type="text" maxlength="80"
           placeholder="e.g. When the villain is actually right" required>
       </label>
       <label>Description (optional, up to 300 characters)
         <textarea id="desc" rows="3" maxlength="300"
-          placeholder="What is this meme about?"></textarea>
+          placeholder="What is this about?"></textarea>
       </label>
       <label>Tags (same for all files, up to 5)
         <input id="tags" type="text" maxlength="100" placeholder="funny, relatable">
@@ -90,7 +118,7 @@
       <p id="picked" class="note"></p>
       <label class="check">
         <input id="ok" type="checkbox" required>
-        <span>I made these memes or have the right to share them. They have no adult, hateful or harmful content.</span>
+        <span>I made this content or have the right to share it. It has no adult, hateful or harmful content.</span>
       </label>
       <div id="bar" class="bar" hidden><div id="fill"></div></div>
       <button id="go" class="btn" type="submit">Upload</button>
@@ -125,6 +153,22 @@
 
     let animes = [];   // every series, sorted
     let chosen = null; // { id, title, kind }
+    let postType = "meme"; // "meme" or "fanart"
+
+    // Switch between Meme and Fanart
+    function setType(t) {
+      postType = t;
+      $("tmeme").classList.toggle("on", t === "meme");
+      $("tfan").classList.toggle("on", t === "fanart");
+      $("titlelabel").textContent =
+        (t === "fanart" ? "Fanart title" : "Meme title") + " (up to 80 characters)";
+      $("typehint").textContent = t === "fanart"
+        ? "A drawing? Put the artist's name in Tags (for example: art by aryen) and upload it only with permission."
+        : "A meme is a funny picture, screenshot, template or edit of a series.";
+    }
+
+    $("tmeme").onclick = function () { setType("meme"); };
+    $("tfan").onclick = function () { setType("fanart"); };
 
     // Build one collapsible group per kind
     function buildPicker() {
@@ -219,7 +263,7 @@
         if (!chosen) { say("Please choose a series from the list."); return; }
 
         const title = $("title").value.trim().slice(0, 80);
-        if (!title) { say("Please write a title for the meme."); return; }
+        if (!title) { say("Please write a title."); return; }
         const desc = $("desc").value.trim().slice(0, 300) || null;
 
         const good = [];
@@ -260,6 +304,7 @@
             title: title,
             description: desc,
             tags: tags,
+            post_type: postType,
             uploader_id: user.id
           });
           if (ins.error) { failed.push(f.name + ": " + ins.error.message); continue; }
@@ -270,7 +315,11 @@
         $("go").disabled = false;
 
         const lines = [];
-        if (done) lines.push(done + (done === 1 ? " meme sent" : " memes sent") + " for approval to " + chosen.title + ".");
+        const noun = postType === "fanart" ? "fanart" : "meme";
+        if (done) {
+          lines.push(done + " " + noun + (done === 1 ? "" : "s") +
+            " sent for approval to " + chosen.title + ".");
+        }
         if (bad.length) lines.push("Skipped: " + bad.join(", "));
         if (failed.length) lines.push("Failed: " + failed.join(", "));
         say(lines.join(" "));
@@ -284,5 +333,9 @@
       };
     }
   </script>
-</body>
-                                                        </html>
+  </body>
+</html>
+
+
+
+
