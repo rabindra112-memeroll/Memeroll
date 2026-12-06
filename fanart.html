@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fanart - MemeRoll</title>
+  <meta name="description" content="Fanart drawings and paintings for anime, donghua, manhwa and manhua series on MemeRoll.">
+  <meta name="theme-color" content="#16120f">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    /* One fanart card */
+    .art .open { display: block; }
+    .art .cap { padding: 8px 10px 2px; }
+    .art .cap b { display: block; font-size: 0.9rem; line-height: 1.3; }
+    .art .cap span {
+      display: block; margin-top: 2px; color: var(--muted); font-size: 0.78rem;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .art .by { padding: 4px 10px 0; font-size: 0.78rem; color: var(--muted); }
+    .art .by a { color: var(--orange); font-weight: 600; }
+    .art .heart { padding: 2px 10px 10px; font-size: 0.75rem; color: var(--muted); }
+    .empty .btn { margin-top: 12px; }
+
+    /* Sort buttons */
+    .sortbar {
+      display: flex; gap: 4px; margin: 0 0 14px; overflow-x: auto;
+      border-bottom: 1px solid var(--line);
+    }
+    .sortbar button {
+      border: 0; background: transparent; color: var(--muted);
+      font: inherit; font-weight: 600; padding: 9px 10px; cursor: pointer;
+      border-bottom: 2px solid transparent; white-space: nowrap;
+    }
+    .sortbar button.on { color: var(--text); border-bottom-color: var(--orange); }
+
+    /* Load more */
+    #more { display: block; width: 100%; margin: 6px 0 20px; }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="index.html">MemeRoll</a>
+    <nav id="nav" class="nav"></nav>
+  </header>
+
+  <main>
+    <h1>Fanart</h1>
+    <p class="note">Drawings and paintings shared by the community. Tap one to open it under its series.</p>
+
+    <div id="sortbar" class="sortbar" hidden>
+      <button class="sort on" type="button" data-sort="new">Newest</button>
+      <button class="sort" type="button" data-sort="likes">Most liked</button>
+    </div>
+
+    <p id="note" class="note">Loading fanart...</p>
+    <div id="grid" class="memes"></div>
+    <button id="more" class="btn" type="button" hidden>Load more</button>
+  </main>
+
+  <script src="app.js"></script>
+  <script type="module">
+    import { sb, initNav } from "./auth.js";
+    initNav();
+
+    const grid = document.getElementById("grid");
+    const note = document.getElementById("note");
+    const sortbar = document.getElementById("sortbar");
+    const moreBtn = document.getElementById("more");
+
+    const PAGE = 24;   // cards shown at one time
+    const FIELDS = "id,anime_id,file_url,file_type,title,like_count,download_count,uploader_id";
+    let rows = [];     // every approved fanart
+    let shownN = 0;    // how many are on screen
+    let order = "new"; // new | likes
+    const titles = {};      // anime id -> title
+    const people = new Map(); // user id -> { username }
+
+    // One fanart card: picture + title on top, then artist and counts
+    function artCard(m) {
+      const media = m.file_type === "video"
+        ? el("video", { src: m.file_url, controls: true, playsInline: true, preload: "metadata" })
+        : el("img", { src: m.file_url, alt: m.title || "Fanart", loading: "lazy" });
+
+      const cap = el("div", { className: "cap" }, [
+        el("b", { textContent: m.title || "Fanart" }),
+        el("span", { textContent: titles[m.anime_id] || "Series" })
+      ]);
+
+      const open = el("a", {
+        href: "anime.html?id=" + m.anime_id + "&t=fanart",
+        className: "open"
+      }, [media, cap]);
+
+      const parts = [open];
+
+      const who = m.uploader_id ? people.get(m.uploader_id) : null;
+      if (who) {
+        parts.push(el("div", { className: "by" }, [
+          document.createTextNode("by "),
+          el("a", {
+            href: "profile.html?u=" + encodeURIComponent(who.username),
+            textContent: "@" + who.username
+          })
+        ]));
+      }
+
+      parts.push(el("div", {
+        className: "heart",
+        textContent: "\u2665 " + (m.like_count || 0) + " \u00B7 \u2193 " + (m.download_count || 0)
+      }));
+
+      return el("div", { className: "meme art" }, parts);
+    }
+
+    // The list in the chosen order
+    function sortedRows() {
+      const copy = rows.slice();
+      if (order === "likes") {
+        copy.sort(function (a, b) { return (b.like_count || 0) - (a.like_count || 0); });
+      }
+      return copy;
+    }
+
+    // Draw the cards that are known so far
+    function draw() {
+      grid.replaceChildren.apply(grid, sortedRows().slice(0, shownN).map(artCard));
+      moreBtn.hidden = shownN >= rows.length;
+    }
+
+    moreBtn.onclick = function () {
+      shownN += PAGE;
+      draw();
+    };
+
+    sortbar.onclick = function (e) {
+      const b = e.target.closest(".sort");
+      if (!b) return;
+      order = b.dataset.sort;
+      sortbar.querySelectorAll(".sort").forEach(function (x) {
+        x.classList.toggle("on", x === b);
+      });
+      draw();
+    };
+
+    try {
+      const [animeRows, mem] = await Promise.all([
+        db("anime?select=id,title"),
+        db("memes?status=eq.approved&post_type=eq.fanart&select=" + FIELDS +
+          "&order=created_at.desc&limit=300")
+      ]);
+
+      animeRows.forEach(function (a) { titles[a.id] = a.title; });
+      rows = mem;
+
+      if (!rows.length) {
+        note.hidden = true;
+        grid.replaceChildren(el("div", { className: "empty" }, [
+          el("p", { textContent: "No fanart yet. Be the first to share a drawing!" }),
+          el("a", { className: "btn", href: "upload.html", textContent: "Upload fanart" })
+        ]));
+      } else {
+        note.hidden = true;
+        sortbar.hidden = rows.length < 2;
+
+        // Artist names for the "by @name" line
+        const ids = [];
+        rows.forEach(function (m) {
+          if (m.uploader_id && ids.indexOf(m.uploader_id) === -1) ids.push(m.uploader_id);
+        });
+        if (ids.length) {
+          const pr = await sb.from("profiles").select("id,username").in("id", ids);
+          if (!pr.error) {
+            (pr.data || []).forEach(function (p) { people.set(p.id, p); });
+          }
+        }
+
+        shownN = PAGE;
+        draw();
+      }
+    } catch (e) {
+      note.textContent = "Could not load fanart. Check your internet and refresh the page.";
+    }
+  </script>
+</body>
+                         </html>
