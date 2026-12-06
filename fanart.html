@@ -36,7 +36,9 @@
 
     /* Count line + Load more button under the cards */
     #count { margin: 0 0 10px; }
-    #more { display: block; width: 100%; margin: 6px 0 20px; }
+    #more { width: 100%; margin: 6px 0 20px; }
+    /* "hidden" must really hide it (an id rule beats the default hidden style) */
+    #more[hidden] { display: none; }
   </style>
 </head>
 <body>
