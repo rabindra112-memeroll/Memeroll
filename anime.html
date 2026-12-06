@@ -232,16 +232,50 @@
       box.replaceChildren.apply(box, nodes);
     }
 
+    // Every title for the Series select. Loaded once, when Edit is first tapped.
+    async function loadTitles() {
+      if (allTitles.length) return true;
+      try {
+        allTitles = await db("anime?select=id,title,kind&order=title.asc");
+      } catch (e) {
+        // second try through the Supabase library, which also sends the login
+        try {
+          const r = await sb.from("anime").select("id,title,kind");
+          if (!r.error && r.data) allTitles = r.data;
+        } catch (e2) {
+          allTitles = [];
+        }
+      }
+      if (allTitles.length) fillSeries();
+      return allTitles.length > 0;
+    }
+
     // Open the edit popup with this post's current values
-    function openEdit(m) {
+    async function openEdit(m) {
       editing = m;
+      const emsg = document.getElementById("emsg");
+      const sel = document.getElementById("e-series");
       document.getElementById("e-type").value = m.post_type === "fanart" ? "fanart" : "meme";
-      document.getElementById("e-series").value = String(m.anime_id);
       document.getElementById("e-title").value = m.title || "";
       document.getElementById("e-desc").value = m.description || "";
       document.getElementById("e-tags").value = (m.tags || []).join(", ");
-      document.getElementById("emsg").textContent = "";
+      emsg.textContent = "Loading the series list...";
       document.getElementById("editbox").showModal();
+
+      await loadTitles();
+
+      // Keep the series this post already has, even if the list did not load
+      sel.value = String(m.anime_id);
+      if (sel.value !== String(m.anime_id)) {
+        sel.append(el("option", {
+          value: String(m.anime_id),
+          textContent: animeName || "Anime #" + m.anime_id
+        }));
+        sel.value = String(m.anime_id);
+      }
+      emsg.textContent = allTitles.length
+        ? ""
+        : "Could not load the full series list. Title, description and tags can still be changed.";
     }
 
     document.getElementById("ecancel").onclick = function () {
@@ -588,16 +622,6 @@
           note.hidden = true;
           sections.hidden = false;
           update();
-
-          // The admin needs every title for the Series select inside Edit
-          if (admin) {
-            try {
-              allTitles = await db("anime?select=id,title,kind&order=title.asc");
-              fillSeries();
-            } catch (e) {
-              // the page still works, only the Edit popup has no series list
-            }
-          }
         }
       } catch (e) {
         note.textContent = "Could not load memes. Check your internet and refresh the page.";
