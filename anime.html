@@ -55,6 +55,17 @@
       .meme .share, .meme .like { flex: 1 1 0; }
     }
 
+    /* Memes / Fanart switch under the title */
+    .sections { display: flex; gap: 6px; margin: 0 0 14px; }
+    .sections button {
+      flex: 1; padding: 10px 8px; border-radius: 8px; cursor: pointer;
+      border: 1px solid var(--line); background: var(--card); color: var(--muted);
+      font: inherit; font-weight: 700;
+    }
+    .sections button.on { border-color: var(--orange); color: var(--orange); }
+    .sections .n { font-weight: 600; opacity: 0.85; }
+    .empty .btn { margin-top: 12px; }
+
     /* Sort buttons above the memes */
     .sortbar {
       display: flex; gap: 4px; margin: 0 0 14px; overflow-x: auto;
@@ -78,6 +89,11 @@
     <a class="back" href="index.html">All anime</a>
     <div id="hero" class="hero"></div>
     <p id="note" class="note">Loading memes...</p>
+
+    <div id="sections" class="sections" hidden>
+      <button id="tab-meme" class="on" type="button">Memes <span id="c-meme" class="n">(0)</span></button>
+      <button id="tab-fanart" type="button">Fanart <span id="c-fanart" class="n">(0)</span></button>
+    </div>
 
     <div id="sortbar" class="sortbar" hidden>
       <button class="sort on" type="button" data-sort="new">Newest</button>
@@ -118,18 +134,21 @@
     import { sb, getUser, initNav } from "./auth.js";
     initNav();
 
-    const id = Number(new URLSearchParams(location.search).get("id"));
+    const params = new URLSearchParams(location.search);
+    const id = Number(params.get("id"));
     const hero = document.getElementById("hero");
     const note = document.getElementById("note");
     const memes = document.getElementById("memes");
     const sortbar = document.getElementById("sortbar");
+    const sections = document.getElementById("sections");
     const dlg = document.getElementById("report");
     const rmsg = document.getElementById("rmsg");
     const user = await getUser();
     let current = null; // the meme being reported
     let busy = false;   // stops many counts from fast taps
-    let rows = [];      // memes of this anime
+    let rows = [];      // approved memes and fanart of this anime
     let order = "new";  // newest | likes | downloads
+    let section = params.get("t") === "fanart" ? "fanart" : "meme";
     let animeName = ""; // title of this anime, used in share text
 
     // The memes this user already liked (ids only)
@@ -323,9 +342,16 @@
       return el("div", { className: "meme" }, parts);
     }
 
-    // Put the memes on screen in the chosen order
+    // The posts of the section that is open: memes or fanart
+    function shown() {
+      return rows.filter(function (m) {
+        return (m.post_type === "fanart" ? "fanart" : "meme") === section;
+      });
+    }
+
+    // Put the posts of the open section on screen in the chosen order
     function render() {
-      const copy = rows.slice();
+      const copy = shown();
       if (order === "likes") {
         copy.sort(function (a, b) { return (b.like_count || 0) - (a.like_count || 0); });
       } else if (order === "downloads") {
@@ -333,6 +359,46 @@
       }
       memes.replaceChildren.apply(memes, copy.map(memeCard));
     }
+
+    // Show the open section: counts, buttons, list or the empty message
+    function update() {
+      const memeCount = rows.filter(function (m) {
+        return (m.post_type || "meme") === "meme";
+      }).length;
+      document.getElementById("c-meme").textContent = "(" + memeCount + ")";
+      document.getElementById("c-fanart").textContent = "(" + (rows.length - memeCount) + ")";
+      document.getElementById("tab-meme").classList.toggle("on", section === "meme");
+      document.getElementById("tab-fanart").classList.toggle("on", section === "fanart");
+
+      const list = shown();
+      if (!list.length) {
+        sortbar.hidden = true;
+        memes.replaceChildren(el("div", { className: "empty" }, [
+          el("p", { textContent: section === "fanart"
+            ? "No fanart for this title yet."
+            : "No memes for this title yet." }),
+          el("a", {
+            className: "btn",
+            href: "upload.html",
+            textContent: section === "fanart" ? "Upload fanart" : "Upload a meme"
+          })
+        ]));
+      } else {
+        sortbar.hidden = list.length < 2;
+        render();
+      }
+    }
+
+    // Switch between Memes and Fanart, and keep it in the address bar
+    function pickSection(name) {
+      section = name;
+      history.replaceState(null, "", "anime.html?id=" + id +
+        (name === "fanart" ? "&t=fanart" : ""));
+      update();
+    }
+
+    document.getElementById("tab-meme").onclick = function () { pickSection("meme"); };
+    document.getElementById("tab-fanart").onclick = function () { pickSection("fanart"); };
 
     sortbar.onclick = function (e) {
       const b = e.target.closest(".sort");
@@ -344,7 +410,7 @@
       render();
     };
 
-    // Load the anime and its approved memes
+    // Load the anime and its approved posts
     if (id) {
       try {
         const found = await db("anime?id=eq." + id + "&select=id,title,poster_url");
@@ -359,40 +425,36 @@
             el("h1", { textContent: anime.title })
           );
 
-          // Only approved memes come back (the database rules enforce this)
+          // Only approved posts come back (the database rules enforce this)
           rows = await db("memes?anime_id=eq." + id +
             "&status=eq.approved&select=id,file_url,file_type,like_count,download_count," +
-            "title,description,uploader_id&order=created_at.desc");
-          if (!rows.length) {
-            note.textContent = "No memes for this anime yet. Uploads are coming soon.";
-          } else {
-            note.hidden = true;
+            "title,description,uploader_id,post_type&order=created_at.desc");
 
-            // Uploader names for the "by @name" line
-            const ids = [];
-            rows.forEach(function (m) {
-              if (m.uploader_id && ids.indexOf(m.uploader_id) === -1) ids.push(m.uploader_id);
-            });
-            if (ids.length) {
-              const pr = await sb.from("profiles")
-                .select("id,username,display_name").in("id", ids);
-              if (!pr.error) {
-                (pr.data || []).forEach(function (p) { people.set(p.id, p); });
-              }
+          // Uploader names for the "by @name" line
+          const ids = [];
+          rows.forEach(function (m) {
+            if (m.uploader_id && ids.indexOf(m.uploader_id) === -1) ids.push(m.uploader_id);
+          });
+          if (ids.length) {
+            const pr = await sb.from("profiles")
+              .select("id,username,display_name").in("id", ids);
+            if (!pr.error) {
+              (pr.data || []).forEach(function (p) { people.set(p.id, p); });
             }
-
-            // Which of these memes did the logged-in user already like?
-            if (user) {
-              const mine = await sb.from("likes").select("meme_id")
-                .in("meme_id", rows.map(function (m) { return m.id; }));
-              if (!mine.error) {
-                (mine.data || []).forEach(function (l) { myLikes.add(l.meme_id); });
-              }
-            }
-
-            sortbar.hidden = rows.length < 2;
-            render();
           }
+
+          // Which of these posts did the logged-in user already like?
+          if (user) {
+            const mine = await sb.from("likes").select("meme_id")
+              .in("meme_id", rows.map(function (m) { return m.id; }));
+            if (!mine.error) {
+              (mine.data || []).forEach(function (l) { myLikes.add(l.meme_id); });
+            }
+          }
+
+          note.hidden = true;
+          sections.hidden = false;
+          update();
         }
       } catch (e) {
         note.textContent = "Could not load memes. Check your internet and refresh the page.";
@@ -402,4 +464,4 @@
     }
   </script>
 </body>
-        </html>
+</html>
