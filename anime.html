@@ -48,6 +48,17 @@
     .meme .like.on { color: var(--orange); }
     .meme .like:disabled { opacity: 0.6; }
 
+    /* Bottom row of the card: Report, and Edit for the admin account */
+    .meme .foot { display: flex; border-top: 1px solid var(--line); }
+    .meme .foot .report { border-top: 0; flex: 1 1 auto; }
+    .meme .foot .edit {
+      flex: 0 0 auto; padding: 8px 12px;
+      border: 0; border-left: 1px solid var(--line);
+      background: transparent; color: var(--orange);
+      font: inherit; font-size: 0.82rem; font-weight: 700; cursor: pointer;
+    }
+    .meme .foot .edit:hover { color: var(--text); }
+
     /* Very small phones (320px wide): Download gets its own line */
     @media (max-width: 340px) {
       .meme .acts { flex-wrap: wrap; }
@@ -129,9 +140,39 @@
     </div>
   </dialog>
 
+  <!-- Edit popup: only the admin account sees the Edit button -->
+  <dialog id="editbox" class="reportbox">
+    <h2>Edit post</h2>
+    <div class="form">
+      <label>Type
+        <select id="e-type">
+          <option value="meme">Meme</option>
+          <option value="fanart">Fanart</option>
+        </select>
+      </label>
+      <label>Series
+        <select id="e-series"></select>
+      </label>
+      <label>Title (up to 80 characters)
+        <input id="e-title" type="text" maxlength="80">
+      </label>
+      <label>Description (optional, up to 300 characters)
+        <textarea id="e-desc" rows="3" maxlength="300"></textarea>
+      </label>
+      <label>Tags (up to 5, comma separated)
+        <input id="e-tags" type="text" maxlength="100">
+      </label>
+      <p id="emsg" class="note" role="status"></p>
+      <div class="dlgrow">
+        <button id="ecancel" class="btn grey" type="button">Cancel</button>
+        <button id="esave" class="btn" type="button">Save</button>
+      </div>
+    </div>
+  </dialog>
+
   <script src="app.js"></script>
   <script type="module">
-    import { sb, getUser, initNav } from "./auth.js";
+    import { sb, getUser, isAdmin, initNav } from "./auth.js";
     initNav();
 
     const params = new URLSearchParams(location.search);
@@ -144,18 +185,104 @@
     const dlg = document.getElementById("report");
     const rmsg = document.getElementById("rmsg");
     const user = await getUser();
+    const admin = user ? await isAdmin() : false; // only the admin gets Edit
     let current = null; // the meme being reported
     let busy = false;   // stops many counts from fast taps
     let rows = [];      // approved memes and fanart of this anime
     let order = "new";  // newest | likes | downloads
     let section = params.get("t") === "fanart" ? "fanart" : "meme";
     let animeName = ""; // title of this anime, used in share text
+    let allTitles = []; // every title, for the Series select (admin only)
+    let editing = null; // the post inside the edit popup
+
+    // Kind names used in the Series select inside the edit popup
+    const GROUPS = { anime: "Anime", donghua: "Donghua", manhwa: "Manhwa", manhua: "Manhua" };
+
+    // The columns we read for every post (tags are needed by the edit popup)
+    const FIELDS = "&status=eq.approved&select=id,file_url,file_type,like_count," +
+      "download_count,title,description,uploader_id,post_type,tags";
 
     // The memes this user already liked (ids only)
     const myLikes = new Set();
 
     // Uploader profiles: id -> { username, display_name }
     const people = new Map();
+
+    // ---- Admin edit: fix the type, series, title, description or tags ----
+
+    // Fill the Series select: one group per kind, A-Z inside each group
+    function fillSeries() {
+      const groups = {};
+      allTitles.forEach(function (a) {
+        const k = a.kind || "anime";
+        if (!groups[k]) groups[k] = [];
+        groups[k].push(a);
+      });
+      const box = document.getElementById("e-series");
+      const nodes = [];
+      Object.keys(GROUPS).forEach(function (k) {
+        if (!groups[k]) return;
+        const g = document.createElement("optgroup");
+        g.label = GROUPS[k];
+        groups[k].forEach(function (a) {
+          g.append(el("option", { value: String(a.id), textContent: a.title }));
+        });
+        nodes.push(g);
+      });
+      box.replaceChildren.apply(box, nodes);
+    }
+
+    // Open the edit popup with this post's current values
+    function openEdit(m) {
+      editing = m;
+      document.getElementById("e-type").value = m.post_type === "fanart" ? "fanart" : "meme";
+      document.getElementById("e-series").value = String(m.anime_id);
+      document.getElementById("e-title").value = m.title || "";
+      document.getElementById("e-desc").value = m.description || "";
+      document.getElementById("e-tags").value = (m.tags || []).join(", ");
+      document.getElementById("emsg").textContent = "";
+      document.getElementById("editbox").showModal();
+    }
+
+    document.getElementById("ecancel").onclick = function () {
+      document.getElementById("editbox").close();
+      editing = null;
+    };
+
+    // Save the changed values, then show the list again
+    document.getElementById("esave").onclick = async function () {
+      if (!editing) return;
+      const emsg = document.getElementById("emsg");
+      const title = document.getElementById("e-title").value.trim().slice(0, 80);
+      if (!title) { emsg.textContent = "Please write a title."; return; }
+      const series = Number(document.getElementById("e-series").value);
+      if (!series) { emsg.textContent = "Please choose the series."; return; }
+      const tags = document.getElementById("e-tags").value.split(",")
+        .map(function (t) { return t.trim().toLowerCase().slice(0, 30); })
+        .filter(Boolean).slice(0, 5);
+
+      const btn = this;
+      btn.disabled = true;
+      emsg.textContent = "Saving...";
+      const res = await sb.from("memes").update({
+        post_type: document.getElementById("e-type").value,
+        anime_id: series,
+        title: title,
+        description: document.getElementById("e-desc").value.trim().slice(0, 300) || null,
+        tags: tags
+      }).eq("id", editing.id);
+      btn.disabled = false;
+      if (res.error) {
+        emsg.textContent = "Could not save: " + res.error.message;
+        return;
+      }
+      document.getElementById("editbox").close();
+      editing = null;
+
+      // The post may have moved to another series or the other tab
+      rows = await db("memes?anime_id=eq." + id + FIELDS + "&order=created_at.desc");
+      update();
+    };
 
     // Open the popup, or send a guest to the login page first
     function askReport(m) {
@@ -338,7 +465,15 @@
       const rep = el("button", { type: "button", className: "report", textContent: "Report" });
       rep.onclick = function () { askReport(m); };
 
-      parts.push(el("div", { className: "acts" }, [down, share, like]), label, rep);
+      // Report is for everyone; Edit appears only for the admin account
+      const foot = el("div", { className: "foot" }, [rep]);
+      if (admin) {
+        const edit = el("button", { type: "button", className: "edit", textContent: "Edit" });
+        edit.onclick = function () { openEdit(m); };
+        foot.append(edit);
+      }
+
+      parts.push(el("div", { className: "acts" }, [down, share, like]), label, foot);
       return el("div", { className: "meme" }, parts);
     }
 
@@ -426,9 +561,7 @@
           );
 
           // Only approved posts come back (the database rules enforce this)
-          rows = await db("memes?anime_id=eq." + id +
-            "&status=eq.approved&select=id,file_url,file_type,like_count,download_count," +
-            "title,description,uploader_id,post_type&order=created_at.desc");
+          rows = await db("memes?anime_id=eq." + id + FIELDS + "&order=created_at.desc");
 
           // Uploader names for the "by @name" line
           const ids = [];
@@ -455,6 +588,16 @@
           note.hidden = true;
           sections.hidden = false;
           update();
+
+          // The admin needs every title for the Series select inside Edit
+          if (admin) {
+            try {
+              allTitles = await db("anime?select=id,title,kind&order=title.asc");
+              fillSeries();
+            } catch (e) {
+              // the page still works, only the Edit popup has no series list
+            }
+          }
         }
       } catch (e) {
         note.textContent = "Could not load memes. Check your internet and refresh the page.";
@@ -464,4 +607,4 @@
     }
   </script>
 </body>
-</html>
+  </html>
