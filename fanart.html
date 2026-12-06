@@ -34,7 +34,8 @@
     }
     .sortbar button.on { color: var(--text); border-bottom-color: var(--orange); }
 
-    /* Load more */
+    /* Count line + Load more button under the cards */
+    #count { margin: 0 0 10px; }
     #more { display: block; width: 100%; margin: 6px 0 20px; }
   </style>
 </head>
@@ -54,6 +55,7 @@
     </div>
 
     <p id="note" class="note">Loading fanart...</p>
+    <p id="count" class="note small"></p>
     <div id="grid" class="memes"></div>
     <button id="more" class="btn" type="button" hidden>Load more</button>
   </main>
@@ -67,6 +69,7 @@
     const note = document.getElementById("note");
     const sortbar = document.getElementById("sortbar");
     const moreBtn = document.getElementById("more");
+    const countEl = document.getElementById("count");
 
     const PAGE = 24;   // cards shown at one time
     const FIELDS = "id,anime_id,file_url,file_type,title,like_count,download_count,uploader_id";
@@ -122,10 +125,19 @@
       return copy;
     }
 
-    // Draw the cards that are known so far
+    // Draw the first "shownN" cards, plus the count line and the button
     function draw() {
-      grid.replaceChildren.apply(grid, sortedRows().slice(0, shownN).map(artCard));
-      moreBtn.hidden = shownN >= rows.length;
+      const list = sortedRows();
+      grid.replaceChildren.apply(grid, list.slice(0, shownN).map(artCard));
+
+      // "Showing 24 of 60" above, "Load more (36 left)" below
+      const left = list.length - Math.min(shownN, list.length);
+      countEl.textContent = list.length > PAGE
+        ? "Showing " + Math.min(shownN, list.length) + " of " + list.length
+        : "";
+      countEl.hidden = !countEl.textContent;
+      moreBtn.hidden = left <= 0;
+      moreBtn.textContent = "Load more (" + left + " left)";
     }
 
     moreBtn.onclick = function () {
@@ -137,6 +149,7 @@
       const b = e.target.closest(".sort");
       if (!b) return;
       order = b.dataset.sort;
+      shownN = PAGE;
       sortbar.querySelectorAll(".sort").forEach(function (x) {
         x.classList.toggle("on", x === b);
       });
@@ -147,7 +160,7 @@
       const [animeRows, mem] = await Promise.all([
         db("anime?select=id,title"),
         db("memes?status=eq.approved&post_type=eq.fanart&select=" + FIELDS +
-          "&order=created_at.desc&limit=300")
+          "&order=created_at.desc&limit=500")
       ]);
 
       animeRows.forEach(function (a) { titles[a.id] = a.title; });
@@ -183,4 +196,4 @@
     }
   </script>
 </body>
-                         </html>
+</html>
