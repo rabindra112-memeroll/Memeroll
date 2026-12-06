@@ -38,6 +38,26 @@
     .gone { margin: 0; padding: 14px; color: var(--muted); }
     .addbox { margin-bottom: 8px; }
 
+    /* Safe mode: a picture stays hidden until you tap Show */
+    .safebox {
+      display: flex; gap: 10px; align-items: center;
+      margin: 0 0 6px; padding: 10px 12px; font-size: 0.92rem;
+      background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+      cursor: pointer;
+    }
+    .safebox input { width: 20px; height: 20px; accent-color: var(--orange); flex: 0 0 20px; }
+    .shield {
+      display: grid; place-items: center; gap: 10px; text-align: center;
+      padding: 24px 14px; min-height: 180px;
+      background: #0d0b09; color: var(--muted);
+      border-bottom: 1px solid var(--line);
+    }
+    .acard.small .shield { min-height: 120px; padding: 14px 10px; }
+    .shield b { color: var(--text); font-size: 0.95rem; }
+    .shield b.warn { color: #ff8b7a; }
+    .shield span { font-size: 0.82rem; max-width: 34ch; }
+    .shield .btn { min-width: 150px; }
+
     /* Edit popup */
     .editbox {
       width: min(94vw, 480px); max-height: 88vh; padding: 14px;
@@ -68,6 +88,14 @@
       <p class="note">
         <strong>Edit</strong> works on every card: pending, approved or rejected.
         Use it to fix a wrong type (meme / fanart), series, title, description or tags.
+      </p>
+      <label class="safebox">
+        <input id="safemode" type="checkbox">
+        <span><strong>Safe mode:</strong> keep every picture hidden until I tap Show</span>
+      </label>
+      <p class="note">
+        Leave safe mode on while deciding about posts. Nothing is drawn on screen
+        until you ask for it, so a wrong upload cannot be seen by someone walking in.
       </p>
       <p class="note">
         <strong>Approve</strong> and <strong>Reject</strong> work everywhere too:
@@ -191,11 +219,55 @@
       return i === -1 ? "" : clean.slice(i + marker.length);
     }
 
-    // Image or video preview for one post
+    // Safe mode is ON by default: pictures stay hidden until you ask for one.
+    // The switch lives in the browser (localStorage), so it stays as you left it.
+    let safeMode = localStorage.getItem("memeroll_safe") !== "off";
+    const shownIds = new Set();   // posts you already asked to see
+
+    // Image or video preview for one post, behind the shield
     function mediaNode(m) {
-      return m.file_type === "video"
-        ? el("video", { src: m.file_url, controls: true, playsInline: true, preload: "metadata" })
-        : el("img", { src: m.file_url, alt: "Meme", loading: "lazy" });
+      const flagged = Boolean(m.nsfw_flag);
+
+      // A flagged post never shows on its own; the rest follow safe mode
+      const hidden = flagged
+        ? !shownIds.has("nsfw" + m.id)
+        : (safeMode && !shownIds.has("safe" + m.id));
+
+      if (!hidden) {
+        return el("div", { className: "media" }, [
+          m.file_type === "video"
+            ? el("video", { src: m.file_url, controls: true, playsInline: true, preload: "metadata" })
+            : el("img", { src: m.file_url, alt: "Picture of this post", loading: "lazy" })
+        ]);
+      }
+
+      const box = el("div", { className: "shield" });
+      box.append(flagged
+        ? el("b", { className: "warn", textContent: "Possible NSFW - picture hidden" })
+        : el("b", { textContent: "Picture hidden" }));
+      box.append(el("span", {
+        textContent: flagged
+          ? (m.auto_note || "The auto-check was not sure about this upload.")
+          : "Safe mode is on. Tap Show picture to look at this one."
+      }));
+
+      const open = el("button", {
+        type: "button",
+        className: "btn grey",
+        textContent: flagged ? "Show anyway" : "Show picture"
+      });
+
+      open.onclick = function () {
+        if (flagged && !confirm(
+          "This upload may be NSFW. Show the picture?\n" +
+          "Check that nobody can see your screen."
+        )) return;
+        shownIds.add(flagged ? "nsfw" + m.id : "safe" + m.id);
+        load();
+      };
+      box.append(open);
+
+      return el("div", { className: "media" }, [box]);
     }
 
     // Fill the "Series" select: one group per kind, titles in A-Z order
@@ -624,6 +696,13 @@
         : "No pending posts right now.";
     }
 
+    // Save the safe-mode choice and draw everything again
+    $("safemode").onchange = function () {
+      safeMode = this.checked;
+      localStorage.setItem("memeroll_safe", safeMode ? "on" : "off");
+      load();
+    };
+
     // Reload every section
     async function load() {
       await Promise.all([loadTakedowns(), loadReports(), loadRequests(), loadBanned(), loadMemes()]);
@@ -633,6 +712,7 @@
     async function start() {
       note.hidden = true;
       $("panel").hidden = false;
+      $("safemode").checked = safeMode;
       const t = await sb.from("anime").select("id,title,kind");
       if (!t.error) {
         allTitles = t.data || [];
@@ -686,4 +766,4 @@
     }
   </script>
 </body>
-        </html>
+  </html>
