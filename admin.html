@@ -33,6 +33,17 @@
     }
     .gone { margin: 0; padding: 14px; color: var(--muted); }
     .addbox { margin-bottom: 8px; }
+
+    /* Edit popup */
+    .editbox {
+      width: min(94vw, 480px); max-height: 88vh; padding: 14px;
+      border-radius: 12px; border: 1px solid var(--line);
+      background: var(--bg); color: var(--text);
+    }
+    .editbox::backdrop { background: rgba(0, 0, 0, 0.65); }
+    .editbox h2 { margin: 0 0 12px; font-size: 1.1rem; }
+    .editbox .dlgrow { display: flex; gap: 10px; }
+    .editbox .dlgrow .btn { flex: 1; }
   </style>
 </head>
 <body>
@@ -47,7 +58,7 @@
     <div id="panel" hidden>
       <h1>Admin</h1>
       <p class="note">
-        Manage titles, reports, requests, users and memes. This page is public,
+        Manage titles, reports, requests, users and posts. This page is public,
         but the database only lets the admin account read and change this data.
       </p>
 
@@ -87,17 +98,47 @@
       <p id="bannote" class="note"></p>
       <div id="banned" class="adminlist"></div>
 
-      <h2>Pending memes</h2>
+      <h2>Pending memes and fanart</h2>
       <p id="pendnote" class="note"></p>
       <div id="pending" class="adminlist"></div>
 
-      <h2>Approved memes (latest 50)</h2>
+      <h2>Approved memes and fanart (latest 50)</h2>
       <div id="approved" class="adminlist"></div>
 
-      <h2>Rejected memes (latest 50)</h2>
+      <h2>Rejected memes and fanart (latest 50)</h2>
       <div id="rejected" class="adminlist"></div>
     </div>
   </main>
+
+  <!-- Edit popup: fix a wrong series, title, description, tags or type -->
+  <dialog id="editbox" class="editbox">
+    <h2>Edit post</h2>
+    <div class="form">
+      <label>Type
+        <select id="e-type">
+          <option value="meme">Meme</option>
+          <option value="fanart">Fanart</option>
+        </select>
+      </label>
+      <label>Series
+        <select id="e-series"></select>
+      </label>
+      <label>Title (up to 80 characters)
+        <input id="e-title" type="text" maxlength="80">
+      </label>
+      <label>Description (optional, up to 300 characters)
+        <textarea id="e-desc" rows="3" maxlength="300"></textarea>
+      </label>
+      <label>Tags (up to 5, comma separated)
+        <input id="e-tags" type="text" maxlength="100">
+      </label>
+      <p id="emsg" class="note" role="status"></p>
+      <div class="dlgrow">
+        <button id="ecancel" class="btn grey" type="button">Cancel</button>
+        <button id="esave" class="btn" type="button">Save</button>
+      </div>
+    </div>
+  </dialog>
 
   <script src="app.js"></script>
   <script type="module">
@@ -106,7 +147,11 @@
 
     const $ = function (id) { return document.getElementById(id); };
     const note = $("note");
-    const titles = {}; // anime id -> title, filled once
+    const titles = {};   // anime id -> title, for every card
+    let allTitles = [];  // every title, for the "Series" select
+    let editing = null;  // the post inside the edit popup
+
+    const KIND_LABEL = { anime: "Anime", donghua: "Donghua", manhwa: "Manhwa", manhua: "Manhua" };
 
     // Show a short message instead of the admin panel
     function stop(text) {
@@ -133,29 +178,102 @@
       return i === -1 ? "" : clean.slice(i + marker.length);
     }
 
-    // Image or video preview for one meme
+    // Image or video preview for one post
     function mediaNode(m) {
       return m.file_type === "video"
         ? el("video", { src: m.file_url, controls: true, playsInline: true, preload: "metadata" })
         : el("img", { src: m.file_url, alt: "Meme", loading: "lazy" });
     }
 
-    // One preview card for one meme row
+    // Fill the "Series" select: one group per kind, titles in A-Z order
+    function fillSeriesSelect() {
+      const groups = {};
+      allTitles.forEach(function (a) {
+        const k = a.kind || "anime";
+        if (!groups[k]) groups[k] = [];
+        groups[k].push(a);
+      });
+      const nodes = [];
+      Object.keys(KIND_LABEL).forEach(function (k) {
+        if (!groups[k]) return;
+        const g = document.createElement("optgroup");
+        g.label = KIND_LABEL[k];
+        groups[k].forEach(function (a) {
+          g.append(el("option", { value: String(a.id), textContent: a.title }));
+        });
+        nodes.push(g);
+      });
+      $("e-series").replaceChildren.apply($("e-series"), nodes);
+    }
+
+    // Open the edit popup with this post's current values
+    function openEdit(m) {
+      editing = m;
+      $("e-type").value = m.post_type === "fanart" ? "fanart" : "meme";
+      $("e-series").value = String(m.anime_id);
+      $("e-title").value = m.title || "";
+      $("e-desc").value = m.description || "";
+      $("e-tags").value = (m.tags || []).join(", ");
+      $("emsg").textContent = "";
+      $("editbox").showModal();
+    }
+
+    $("ecancel").onclick = function () { $("editbox").close(); };
+
+    // Save the edited values
+    $("esave").onclick = async function () {
+      if (!editing) return;
+      const title = $("e-title").value.trim().slice(0, 80);
+      if (!title) { $("emsg").textContent = "Please write a title."; return; }
+      const tags = $("e-tags").value.split(",")
+        .map(function (t) { return t.trim().toLowerCase().slice(0, 30); })
+        .filter(Boolean).slice(0, 5);
+
+      const btn = this;
+      btn.disabled = true;
+      $("emsg").textContent = "Saving...";
+      const res = await sb.from("memes").update({
+        post_type: $("e-type").value,
+        anime_id: Number($("e-series").value),
+        title: title,
+        description: $("e-desc").value.trim().slice(0, 300) || null,
+        tags: tags
+      }).eq("id", editing.id);
+      btn.disabled = false;
+      if (res.error) {
+        $("emsg").textContent = "Could not save: " + res.error.message;
+        return;
+      }
+      $("editbox").close();
+      editing = null;
+      await load();
+    };
+
+    // One preview card for one post row
     function card(m, kind) {
+      const art = m.post_type === "fanart";
       const info = el("div", { className: "info" }, [
-        el("strong", { textContent: titles[m.anime_id] || "Anime #" + m.anime_id }),
-        el("span", {
-          className: "line-muted",
-          textContent: "Tags: " + (m.tags && m.tags.length ? m.tags.join(", ") : "none")
+        el("strong", {
+          textContent: (art ? "Fanart" : "Meme") + " \u00B7 " +
+            (titles[m.anime_id] || "Anime #" + m.anime_id)
         }),
-        el("span", {
-          className: "line-muted",
-          textContent: "Uploaded: " + new Date(m.created_at).toLocaleString()
-        }),
-        el("span", { className: "uuid", textContent: "Uploader: " + (m.uploader_id || "unknown") })
+        el("span", { textContent: m.title || "(no title)" })
       ]);
+      if (m.description) {
+        info.append(el("span", { className: "line-muted", textContent: m.description }));
+      }
+      info.append(el("span", {
+        className: "line-muted",
+        textContent: "Tags: " + (m.tags && m.tags.length ? m.tags.join(", ") : "none")
+      }));
+      info.append(el("span", {
+        className: "line-muted",
+        textContent: "Uploaded: " + new Date(m.created_at).toLocaleString()
+      }));
+      info.append(el("span", { className: "uuid", textContent: "Uploader: " + (m.uploader_id || "unknown") }));
 
       const row = el("div", { className: "row" });
+      row.append(actionButton("Edit", "btn grey", function () { openEdit(m); return Promise.resolve(); }));
       if (kind === "pending") {
         row.append(actionButton("Approve", "btn", function () { return setStatus(m, "approved"); }));
         row.append(actionButton("Reject", "btn grey", function () { return setStatus(m, "rejected"); }));
@@ -188,6 +306,7 @@
 
       const row = el("div", { className: "row" });
       if (m) {
+        row.append(actionButton("Edit", "btn grey", function () { openEdit(m); return Promise.resolve(); }));
         row.append(actionButton("Delete meme", "btn red", function () { return removeMeme(m); }));
         if (m.uploader_id) {
           row.append(actionButton("Ban uploader", "btn grey", function () {
@@ -273,7 +392,7 @@
 
     // Delete the file from storage first, then the row
     async function removeMeme(m) {
-      if (!confirm("Delete this meme for ever? The image file is removed too.")) return;
+      if (!confirm("Delete this post for ever? The image file is removed too.")) return;
       const path = storagePath(m.file_url);
       if (path) {
         const rm = await sb.storage.from("memes").remove([path]);
@@ -358,7 +477,7 @@
       box.replaceChildren.apply(box, rows.map(takedownCard));
     }
 
-    // Open reports with their memes
+    // Open reports with their posts
     async function loadReports() {
       const rep = await sb.from("reports").select("*").eq("status", "open")
         .order("created_at", { ascending: false });
@@ -373,7 +492,7 @@
       const box = $("reports");
       if (!rows.length) { box.replaceChildren(); return; }
 
-      // Load the memes that these reports point at
+      // Load the posts that these reports point at
       const ids = rows.map(function (r) { return r.meme_id; });
       const mem = await sb.from("memes").select("*").in("id", ids);
       const byId = {};
@@ -441,7 +560,7 @@
       }));
     }
 
-    // Meme lists: pending, approved, rejected
+    // Post lists: pending, approved, rejected
     async function loadMemes() {
       const res = await Promise.all([
         sb.from("memes").select("*").eq("status", "pending").order("created_at", { ascending: true }),
@@ -450,7 +569,7 @@
       ]);
       const bad = res.find(function (r) { return r.error; });
       if (bad) {
-        alert("Could not load memes: " + bad.error.message);
+        alert("Could not load posts: " + bad.error.message);
         return;
       }
       const pending = res[0].data || [];
@@ -460,8 +579,8 @@
       fill("approved", approved, "other");
       fill("rejected", rejected, "other");
       $("pendnote").textContent = pending.length
-        ? pending.length + " meme(s) waiting for your decision."
-        : "No pending memes right now.";
+        ? pending.length + " post(s) waiting for your decision."
+        : "No pending posts right now.";
     }
 
     // Reload every section
@@ -473,9 +592,11 @@
     async function start() {
       note.hidden = true;
       $("panel").hidden = false;
-      const t = await sb.from("anime").select("id,title");
+      const t = await sb.from("anime").select("id,title,kind");
       if (!t.error) {
-        (t.data || []).forEach(function (a) { titles[a.id] = a.title; });
+        allTitles = t.data || [];
+        allTitles.forEach(function (a) { titles[a.id] = a.title; });
+        fillSeriesSelect();
       }
       await load();
     }
@@ -524,4 +645,4 @@
     }
   </script>
 </body>
-  </html>
+        </html>
