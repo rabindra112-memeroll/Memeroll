@@ -75,6 +75,12 @@
       border-radius: 999px; cursor: pointer; white-space: nowrap;
     }
     .chips button.on { background: var(--orange); border-color: var(--orange); color: #1a0e03; }
+
+    /* Titles are shown 24 at a time, so the phone does not have to load
+       and scroll through all of them at once */
+    #titlecount { margin: 0 0 10px; }
+    #morewrap { margin: 16px 0 4px; }
+    #morewrap .btn { width: 100%; }
   </style>
 </head>
 <body>
@@ -120,7 +126,11 @@
     <!-- 4. Every title, with its totals -->
     <section id="sec-anime" hidden>
       <div id="chips" class="chips" hidden></div>
+      <p id="titlecount" class="note small"></p>
       <div id="grid" class="grid"></div>
+      <div id="morewrap" hidden>
+        <button id="more" class="btn grey" type="button">Load more</button>
+      </div>
     </section>
 
     <!-- Search mein kuch na mile to ye dikhta hai -->
@@ -144,10 +154,16 @@
       const secTop = document.getElementById("sec-top");
       const secAnime = document.getElementById("sec-anime");
       const secFanart = document.getElementById("sec-fanart");
+      const morewrap = document.getElementById("morewrap");
+      const more = document.getElementById("more");
+      const titlecount = document.getElementById("titlecount");
 
       // The four kinds of titles, in the order they are shown
       const KINDS = { anime: "Anime", donghua: "Donghua", manhwa: "Manhwa", manhua: "Manhua" };
       const ORDER = { anime: 0, donghua: 1, manhwa: 2, manhua: 3 };
+
+      const PAGE = 24;    // titles per "page" (24 cards at a time)
+      let shownCount = PAGE; // how many of them are on screen now
 
       let list = [];      // title rows
       let stats = {};     // title id -> { meme_count, fanart_count, likes, downloads }
@@ -216,7 +232,7 @@
         chips.querySelectorAll(".chip").forEach(function (x) {
           x.classList.toggle("on", x.dataset.kind === k);
         });
-        draw();
+        draw(true);
       }
 
       chips.onclick = function (e) {
@@ -224,18 +240,38 @@
         if (b) setKind(b.dataset.kind);
       };
 
-      // Search + chip ke hisaab se cards dobara banao
-      function draw() {
+      // Search + chip ke hisaab se cards dobara banao.
+      // reset = true means start again from the first 24 cards.
+      function draw(reset) {
+        if (reset) shownCount = PAGE;
+
         const q = box.value.trim().toLowerCase();
-        const shown = list.filter(function (a) {
+        const matching = list.filter(function (a) {
           if (kind !== "all" && (a.kind || "anime") !== kind) return false;
           return !q || a.title.toLowerCase().includes(q);
         });
+
+        const shown = matching.slice(0, shownCount);
         grid.replaceChildren.apply(grid, shown.map(animeCard));
-        none.hidden = shown.length > 0;
+        none.hidden = matching.length > 0;
         document.getElementById("missing").textContent =
           q ? "We couldn\u2019t find \u201C" + box.value.trim() + "\u201D yet." : "No titles yet.";
+
+        // "Showing 24 of 111" above the cards, and "Load more (87 left)" below
+        const left = matching.length - shown.length;
+        titlecount.textContent = matching.length > PAGE
+          ? "Showing " + shown.length + " of " + matching.length
+          : "";
+        titlecount.hidden = !titlecount.textContent;
+        morewrap.hidden = left <= 0;
+        more.textContent = "Load more (" + left + " left)";
       }
+
+      // Next 24 titles, without touching the cards already on screen
+      more.onclick = function () {
+        shownCount += PAGE;
+        draw();
+      };
 
       // One post card for the home page: meme or fanart
       function memeCard(m, isFanart) {
@@ -342,7 +378,7 @@
             });
           }
         }
-        draw();
+        draw(true);
       });
     })();
   </script>
@@ -363,4 +399,4 @@
     };
   </script>
 </body>
-  </html>
+                                                                 </html>
