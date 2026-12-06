@@ -37,10 +37,31 @@
     .pcard img, .pcard video { display: block; width: 100%; height: auto; }
     .pcard .cap { padding: 8px 10px; font-size: 0.8rem; color: var(--muted); }
     .pcard .cap b { display: block; color: var(--text); font-weight: 600; margin-bottom: 2px; }
+    .pcard a.plink { display: block; }
+
+    /* Your own cards: status badge and the Edit button (only you see these) */
+    .pcard .cap + .prow { margin-top: -4px; }
+    .prow {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; padding: 0 10px 10px;
+    }
+    .pbadge {
+      font-size: 0.68rem; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      text-transform: uppercase; letter-spacing: 0.03em;
+    }
+    .pbadge.pending { background: rgba(255, 193, 77, 0.16); color: #ffc14d; }
+    .pbadge.rejected { background: rgba(255, 122, 26, 0.16); color: #ff8b7a; }
+    .pedit {
+      border: 0; background: transparent; color: var(--orange);
+      font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; padding: 2px 0;
+    }
+    .pedit:hover { color: var(--text); }
+    #saved { margin: 0 0 12px; }
 
     /* Edit profile popup */
     .pbox {
       width: min(94vw, 460px); max-height: 88vh; padding: 16px;
+      overflow-y: auto; /* small phones: scroll inside the box, Save stays reachable */
       border-radius: 12px; border: 1px solid var(--line);
       background: var(--bg); color: var(--text);
     }
@@ -69,8 +90,9 @@
     <p id="bio" class="bio" hidden></p>
     <div id="acts" class="pacts" hidden></div>
 
+    <p id="saved" class="note" hidden></p>
     <div id="grid" class="pgrid"></div>
-    <p id="empty" class="note" hidden>No memes yet.</p>
+    <p id="empty" class="note" hidden>No posts yet.</p>
   </main>
 
   <!-- Edit profile: name, username, bio, picture -->
@@ -98,6 +120,36 @@
     </form>
   </dialog>
 
+  <!-- Edit one of your own posts: words only, the picture never changes -->
+  <dialog id="ebox" class="pbox">
+    <h2>Edit post</h2>
+    <div class="form">
+      <label>Type
+        <select id="etype">
+          <option value="meme">Meme</option>
+          <option value="fanart">Fanart</option>
+        </select>
+      </label>
+      <label>Series
+        <select id="eseries"></select>
+      </label>
+      <label>Title (up to 80 characters)
+        <input id="etitle" type="text" maxlength="80">
+      </label>
+      <label>Description (optional, up to 300 characters)
+        <textarea id="edesc" rows="3" maxlength="300"></textarea>
+      </label>
+      <label>Tags (up to 5, comma separated)
+        <input id="etags" type="text" maxlength="100">
+      </label>
+      <p id="ehint" class="note"></p>
+      <div class="dlgrow">
+        <button id="ecancel" class="btn grey" type="button">Cancel</button>
+        <button id="esave" class="btn" type="button">Save</button>
+      </div>
+    </div>
+  </dialog>
+
   <script src="app.js"></script>
   <script type="module">
     import { sb, getUser, initNav } from "./auth.js";
@@ -112,7 +164,17 @@
     const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
     const MAX_PFP = 2 * 1024 * 1024;
 
-    let me = null; // the profile shown on this page
+    let me = null;          // the profile shown on this page
+    let allTitles = [];     // every series, for the Series select
+    let editing = null;     // the post inside the edit popup
+    let isMine = false;     // true when you are looking at your own profile
+
+    // Kind names used in the Series select inside the edit popup
+    const GROUPS = { anime: "Anime", donghua: "Donghua", manhwa: "Manhwa", manhua: "Manhua" };
+
+    // Columns your own cards need (status and tags are for you only)
+    const OWN_FIELDS = "id,anime_id,file_url,file_type,title,description,tags,post_type," +
+      "status,like_count,download_count,created_at";
 
     // Open your own profile when no username is given
     async function openOwnProfile() {
@@ -243,6 +305,173 @@
     $("pform").onsubmit = saveProfile;
     $("pcancel").onclick = function () { $("pbox").close(); };
 
+    // One of your own posts: picture, status badge and an Edit button
+    function ownCard(m) {
+      const media = m.file_type === "video"
+        ? el("video", { src: m.file_url, muted: true, playsInline: true, preload: "metadata" })
+        : el("img", { src: m.file_url, alt: m.title || "Meme", loading: "lazy" });
+
+      const link = el("a", { className: "plink", href: "anime.html?id=" + m.anime_id +
+        (m.post_type === "fanart" ? "&t=fanart" : "") }, [
+        media,
+        el("div", { className: "cap" }, [
+          el("b", { textContent: m.title || "Untitled" }),
+          el("span", {
+            textContent: (m.post_type === "fanart" ? "Fanart \u00B7 " : "") +
+              "\u2665 " + (m.like_count || 0) + " \u00B7 \u2193 " + (m.download_count || 0)
+          })
+        ])
+      ]);
+
+      const row = el("div", { className: "prow" });
+
+      if (m.status !== "approved") {
+        row.append(el("span", {
+          className: "pbadge " + (m.status === "rejected" ? "rejected" : "pending"),
+          textContent: m.status === "rejected" ? "Rejected" : "Pending"
+        }));
+      } else {
+        row.append(el("span", {}));
+      }
+
+      const btn = el("button", { type: "button", className: "pedit", textContent: "Edit" });
+      btn.onclick = function () { openPost(m); };
+      row.append(btn);
+
+      return el("div", { className: "pcard" }, [link, row]);
+    }
+
+    // Fill the Series select: one group per kind, A-Z inside each group
+    function fillSeries() {
+      const groups = {};
+      allTitles.forEach(function (a) {
+        const k = a.kind || "anime";
+        if (!groups[k]) groups[k] = [];
+        groups[k].push(a);
+      });
+      const box = $("eseries");
+      const nodes = [];
+      Object.keys(GROUPS).forEach(function (k) {
+        if (!groups[k]) return;
+        const g = document.createElement("optgroup");
+        g.label = GROUPS[k];
+        groups[k].forEach(function (a) {
+          g.append(el("option", { value: String(a.id), textContent: a.title }));
+        });
+        nodes.push(g);
+      });
+      box.replaceChildren.apply(box, nodes);
+    }
+
+    // Every series for the Series select. Loaded once, when Edit is first tapped.
+    async function loadTitles() {
+      if (allTitles.length) return;
+      try {
+        allTitles = await db("anime?select=id,title,kind&order=title.asc");
+      } catch (e) {
+        try {
+          const r = await sb.from("anime").select("id,title,kind");
+          if (!r.error && r.data) allTitles = r.data;
+        } catch (e2) {
+          allTitles = [];
+        }
+      }
+      if (allTitles.length) fillSeries();
+    }
+
+    // Small text inside the edit-post popup
+    function ehint(text, bad) {
+      $("ehint").textContent = text || "";
+      $("ehint").className = bad ? "note bad" : "note";
+    }
+
+    // Open the edit popup with this post's current values
+    async function openPost(m) {
+      editing = m;
+      $("etype").value = m.post_type === "fanart" ? "fanart" : "meme";
+      $("etitle").value = m.title || "";
+      $("edesc").value = m.description || "";
+      $("etags").value = (m.tags || []).join(", ");
+      ehint("Loading the series list...");
+      $("ebox").showModal();
+
+      await loadTitles();
+
+      // Keep the series this post already has, even if the list did not load
+      const sel = $("eseries");
+      sel.value = String(m.anime_id);
+      if (sel.value !== String(m.anime_id)) {
+        sel.append(el("option", {
+          value: String(m.anime_id),
+          textContent: "Series #" + m.anime_id
+        }));
+        sel.value = String(m.anime_id);
+      }
+      ehint(allTitles.length ? "" : "Could not load the full series list right now.");
+    }
+
+    $("ecancel").onclick = function () {
+      $("ebox").close();
+      editing = null;
+    };
+
+    // Save the changed words. The picture stays the same: the database
+    // has a rule that puts the old file back if anyone tries to swap it.
+    $("esave").onclick = async function () {
+      if (!editing) return;
+      const title = $("etitle").value.trim().slice(0, 80);
+      if (!title) { ehint("Please write a title.", true); return; }
+      const series = Number($("eseries").value);
+      if (!series) { ehint("Please choose the series.", true); return; }
+      const tags = $("etags").value.split(",")
+        .map(function (t) { return t.trim().toLowerCase().slice(0, 30); })
+        .filter(Boolean).slice(0, 5);
+
+      const btn = this;
+      btn.disabled = true;
+      ehint("Saving...");
+      const upd = await sb.from("memes").update({
+        post_type: $("etype").value,
+        anime_id: series,
+        title: title,
+        description: $("edesc").value.trim().slice(0, 300) || null,
+        tags: tags
+      }).eq("id", editing.id);
+      btn.disabled = false;
+      if (upd.error) {
+        ehint("Could not save: " + upd.error.message, true);
+        return;
+      }
+
+      $("ebox").close();
+      editing = null;
+      $("saved").textContent = "Saved. Your post is waiting for the admin to review it.";
+      $("saved").hidden = false;
+      await loadPosts();
+    };
+
+    // Your posts: approved, pending and rejected, newest first
+    async function loadPosts() {
+      if (!me) return;
+      const res = await sb.from("memes").select(OWN_FIELDS)
+        .eq("uploader_id", me.id)
+        .order("created_at", { ascending: false }).limit(60);
+
+      if (res.error) {
+        note.textContent = "Could not load your posts: " + res.error.message;
+        return;
+      }
+
+      const rows = res.data || [];
+      if (rows.length) {
+        $("empty").hidden = true;
+        $("grid").replaceChildren.apply($("grid"), rows.map(ownCard));
+      } else {
+        $("grid").replaceChildren();
+        $("empty").hidden = false;
+      }
+    }
+
     // Load the profile, its numbers and its memes
     async function loadProfile() {
       const res = await sb.from("profiles")
@@ -261,19 +490,22 @@
 
       const p = res.data;
       me = p;
+      isMine = Boolean(user && user.id === p.id);
       document.title = (p.display_name || "@" + p.username) + " - MemeRoll";
 
-      const [posts, followers, following, memes] = await Promise.all([
+      // Other people only see approved posts
+      const memes = isMine ? { data: [] } : await sb.from("memes")
+        .select("id,anime_id,file_url,file_type,title,like_count,download_count,created_at")
+        .eq("uploader_id", p.id).eq("status", "approved")
+        .order("created_at", { ascending: false }).limit(60);
+
+      const [posts, followers, following] = await Promise.all([
         sb.from("memes").select("id", { count: "exact", head: true })
           .eq("uploader_id", p.id).eq("status", "approved"),
         sb.from("follows").select("follower_id", { count: "exact", head: true })
           .eq("following_id", p.id),
         sb.from("follows").select("following_id", { count: "exact", head: true })
-          .eq("follower_id", p.id),
-        sb.from("memes")
-          .select("id,anime_id,file_url,file_type,title,like_count,download_count,created_at")
-          .eq("uploader_id", p.id).eq("status", "approved")
-          .order("created_at", { ascending: false }).limit(60)
+          .eq("follower_id", p.id)
       ]);
 
       // Avatar (picture, or the first letter of the name)
@@ -318,7 +550,7 @@
       const acts = $("acts");
 
       // Your own profile: edit it, no follow button
-      if (user && user.id === p.id) {
+      if (isMine) {
         const editBtn = el("button", { type: "button", className: "btn", textContent: "Edit profile" });
         editBtn.onclick = openEditor;
         acts.replaceChildren(editBtn);
@@ -361,12 +593,16 @@
         acts.hidden = false;
       }
 
-      // Memes
-      const rows = memes.data || [];
-      if (rows.length) {
-        $("grid").replaceChildren.apply($("grid"), rows.map(memeCard));
+      // Memes: your own list includes pending and rejected posts
+      if (isMine) {
+        await loadPosts();
       } else {
-        $("empty").hidden = false;
+        const rows = memes.data || [];
+        if (rows.length) {
+          $("grid").replaceChildren.apply($("grid"), rows.map(memeCard));
+        } else {
+          $("empty").hidden = false;
+        }
       }
 
       note.hidden = true;
@@ -379,4 +615,4 @@
     }
   </script>
 </body>
-        </html>
+  </html>
