@@ -279,6 +279,12 @@
         textContent: "Uploaded: " + new Date(m.created_at).toLocaleString()
       }));
       info.append(el("span", { className: "uuid", textContent: "Uploader: " + (m.uploader_id || "unknown") }));
+      if (m.reject_reason) {
+        info.append(el("span", {
+          className: "line-muted",
+          textContent: "Reject reason: " + m.reject_reason
+        }));
+      }
 
       const row = el("div", { className: "row" });
       row.append(actionButton("Edit", "btn grey", function () { openEdit(m); return Promise.resolve(); }));
@@ -358,9 +364,24 @@
       return el("div", { className: "acard" }, [info, row]);
     }
 
-    // Change meme status to approved or rejected
+    // Change meme status to approved or rejected.
+    // Reject asks for a short reason; the uploader sees it on their profile.
     async function setStatus(m, status) {
-      const res = await sb.from("memes").update({ status: status }).eq("id", m.id);
+      const values = { status: status };
+
+      if (status === "rejected") {
+        const input = prompt(
+          "Why is this post rejected? The uploader will see this.\n" +
+          "Example: wrong series, low quality, not a meme",
+          m.reject_reason || ""
+        );
+        if (input === null) return; // cancelled
+        values.reject_reason = input.trim().slice(0, 200) || "Not suitable for MemeRoll";
+      } else {
+        values.reject_reason = null;
+      }
+
+      const res = await sb.from("memes").update(values).eq("id", m.id);
       if (res.error) {
         alert("Could not change the status: " + res.error.message);
         return;
@@ -654,4 +675,4 @@
     }
   </script>
 </body>
-  </html>
+                                              </html>
