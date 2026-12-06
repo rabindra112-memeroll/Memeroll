@@ -22,7 +22,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%23ff7a1a%27/%3E%3Ctext x=%2732%27 y=%2746%27 font-size=%2742%27 font-family=%27sans-serif%27 font-weight=%27bold%27 text-anchor=%27middle%27 fill=%27%231a0e03%27%3EM%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
   <style>
-    /* Tabs: Recent | Top | Titles */
+    /* Tabs: Recent | Top | Fanart | Titles */
     .tabs {
       display: flex; gap: 4px; margin: 0 0 18px; overflow-x: auto;
       border-bottom: 1px solid var(--line);
@@ -52,8 +52,10 @@
     a.meme .meta b { color: var(--text); font-weight: 600; font-size: 0.82rem; }
     .card .stats {
       font-weight: 500; font-size: 0.74rem; color: var(--muted);
-      -webkit-line-clamp: 1; margin-top: 2px;
+      -webkit-line-clamp: 2; margin-top: 2px;
     }
+    /* Link to the whole fanart page */
+    .morelink { color: var(--orange); font-weight: 600; }
 
     /* Small kind label on top of the poster */
     .card { position: relative; }
@@ -89,6 +91,7 @@
     <div id="tabs" class="tabs" hidden>
       <button class="tab on" type="button" data-tab="recent">Recent</button>
       <button class="tab" type="button" data-tab="top">Top</button>
+      <button class="tab" type="button" data-tab="fanart">Fanart</button>
       <button class="tab" type="button" data-tab="anime">Titles</button>
     </div>
 
@@ -107,7 +110,14 @@
       <p id="topempty" class="note" hidden>No memes yet.</p>
     </section>
 
-    <!-- 3. Every title, with its totals -->
+    <!-- 3. Latest fanart (drawings) -->
+    <section id="sec-fanart" hidden>
+      <div id="fanartgrid" class="memes"></div>
+      <p id="fanempty" class="note" hidden>No fanart yet. Be the first to share a drawing!</p>
+      <p class="note small"><a class="morelink" href="fanart.html">See all fanart</a></p>
+    </section>
+
+    <!-- 4. Every title, with its totals -->
     <section id="sec-anime" hidden>
       <div id="chips" class="chips" hidden></div>
       <div id="grid" class="grid"></div>
@@ -133,23 +143,25 @@
       const secRecent = document.getElementById("sec-recent");
       const secTop = document.getElementById("sec-top");
       const secAnime = document.getElementById("sec-anime");
+      const secFanart = document.getElementById("sec-fanart");
 
       // The four kinds of titles, in the order they are shown
       const KINDS = { anime: "Anime", donghua: "Donghua", manhwa: "Manhwa", manhua: "Manhua" };
       const ORDER = { anime: 0, donghua: 1, manhwa: 2, manhua: 3 };
 
       let list = [];      // title rows
-      let stats = {};     // title id -> { meme_count, likes, downloads }
+      let stats = {};     // title id -> { meme_count, fanart_count, likes, downloads }
       let kind = "all";   // current chip
       const titles = {};
 
-      // Show one tab, hide the other two
+      // Show one tab, hide the other three
       function showTab(name) {
         tabs.querySelectorAll(".tab").forEach(function (b) {
           b.classList.toggle("on", b.dataset.tab === name);
         });
         secRecent.hidden = name !== "recent";
         secTop.hidden = name !== "top";
+        secFanart.hidden = name !== "fanart";
         secAnime.hidden = name !== "anime";
       }
 
@@ -161,15 +173,19 @@
       // One anime / donghua / manhwa / manhua card
       function animeCard(a) {
         const k = a.kind || "anime";
-        const s = stats[a.id] || { meme_count: 0, likes: 0, downloads: 0 };
+        const s = stats[a.id] || { meme_count: 0, fanart_count: 0, likes: 0, downloads: 0 };
         return el("a", { className: "card", href: "anime.html?id=" + a.id }, [
           el("img", { src: a.poster_url || "", alt: a.title, loading: "lazy" }),
           el("span", { className: "kind", textContent: KINDS[k] || "Anime" }),
           el("span", { textContent: a.title }),
           el("span", {
             className: "stats",
-            textContent: s.meme_count + (s.meme_count === 1 ? " meme" : " memes") +
-              " \u00B7 \u2665 " + s.likes + " \u00B7 \u2193 " + s.downloads
+            textContent: s.meme_count + (s.meme_count === 1 ? " meme \u00B7 " : " memes \u00B7 ") +
+              s.fanart_count + " fanart"
+          }),
+          el("span", {
+            className: "stats",
+            textContent: "\u2665 " + s.likes + " \u00B7 \u2193 " + s.downloads
           })
         ]);
       }
@@ -221,62 +237,75 @@
           q ? "We couldn\u2019t find \u201C" + box.value.trim() + "\u201D yet." : "No titles yet.";
       }
 
-      // One meme card for the home page
-      function memeCard(m) {
+      // One post card for the home page: meme or fanart
+      function memeCard(m, isFanart) {
+        const art = isFanart === true;
         const media = m.file_type === "video"
           ? el("video", { src: m.file_url, muted: true, playsInline: true, preload: "metadata" })
-          : el("img", { src: m.file_url, alt: "Meme", loading: "lazy" });
-        return el("a", { className: "meme", href: "anime.html?id=" + m.anime_id }, [
+          : el("img", { src: m.file_url, alt: art ? "Fanart" : "Meme", loading: "lazy" });
+        return el("a", {
+          className: "meme",
+          href: "anime.html?id=" + m.anime_id + (art ? "&t=fanart" : "")
+        }, [
           media,
           el("div", { className: "meta" }, [
             el("b", { textContent: titles[m.anime_id] || "Title" }),
             el("span", {
-              textContent: "\u2665 " + (m.like_count || 0) + " \u00B7 \u2193 " + (m.download_count || 0)
+              textContent: (art ? "Fanart \u00B7 " : "") +
+                "\u2665 " + (m.like_count || 0) + " \u00B7 \u2193 " + (m.download_count || 0)
             })
           ])
         ]);
       }
 
-      // Totals per title: from the view, or counted from the memes
+      // Totals per title: memes, fanart, likes and downloads
       async function loadStats() {
-        try {
-          const s = await db("anime_stats?select=anime_id,meme_count,likes,downloads");
-          s.forEach(function (row) { stats[row.anime_id] = row; });
-        } catch (e) {
-          const all = await db("memes?status=eq.approved&select=anime_id,like_count,download_count");
-          all.forEach(function (m) {
-            const s = stats[m.anime_id] || { meme_count: 0, likes: 0, downloads: 0 };
-            s.meme_count += 1;
-            s.likes += m.like_count || 0;
-            s.downloads += m.download_count || 0;
-            stats[m.anime_id] = s;
-          });
-        }
+        const all = await db("memes?status=eq.approved&select=anime_id,post_type,like_count,download_count");
+        all.forEach(function (m) {
+          const s = stats[m.anime_id] ||
+            { meme_count: 0, fanart_count: 0, likes: 0, downloads: 0 };
+          if ((m.post_type || "meme") === "fanart") s.fanart_count += 1;
+          else s.meme_count += 1;
+          s.likes += m.like_count || 0;
+          s.downloads += m.download_count || 0;
+          stats[m.anime_id] = s;
+        });
       }
 
-      // Load the two meme tabs
+      // Load the meme tabs and the fanart tab
       async function loadMemes() {
         const fields = "id,anime_id,file_url,file_type,like_count,download_count";
-        const [recent, liked, down] = await Promise.all([
-          db("memes?status=eq.approved&select=" + fields + "&order=created_at.desc&limit=12"),
-          db("memes?status=eq.approved&select=" + fields + "&order=like_count.desc,created_at.desc&limit=8"),
-          db("memes?status=eq.approved&select=" + fields + "&order=download_count.desc,created_at.desc&limit=8")
+        const memeOnly = "memes?status=eq.approved&post_type=eq.meme&select=" + fields;
+        const [recent, liked, down, art] = await Promise.all([
+          db(memeOnly + "&order=created_at.desc&limit=12"),
+          db(memeOnly + "&order=like_count.desc,created_at.desc&limit=8"),
+          db(memeOnly + "&order=download_count.desc,created_at.desc&limit=8"),
+          db("memes?status=eq.approved&post_type=eq.fanart&select=" + fields +
+            "&order=created_at.desc&limit=12")
         ]);
 
         if (recent.length) {
           document.getElementById("recent").replaceChildren.apply(
-            document.getElementById("recent"), recent.map(memeCard));
+            document.getElementById("recent"), recent.map(function (m) { return memeCard(m); }));
         } else {
           document.getElementById("recentempty").hidden = false;
         }
 
         if (liked.length) {
           document.getElementById("topliked").replaceChildren.apply(
-            document.getElementById("topliked"), liked.map(memeCard));
+            document.getElementById("topliked"), liked.map(function (m) { return memeCard(m); }));
           document.getElementById("topdown").replaceChildren.apply(
-            document.getElementById("topdown"), down.map(memeCard));
+            document.getElementById("topdown"), down.map(function (m) { return memeCard(m); }));
         } else {
           document.getElementById("topempty").hidden = false;
+        }
+
+        if (art.length) {
+          document.getElementById("fanartgrid").replaceChildren.apply(
+            document.getElementById("fanartgrid"),
+            art.map(function (m) { return memeCard(m, true); }));
+        } else {
+          document.getElementById("fanempty").hidden = false;
         }
       }
 
