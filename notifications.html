@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Notifications - MemeRoll</title>
+  <meta name="theme-color" content="#16120f">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%23ff7a1a%27/%3E%3Ctext x=%2732%27 y=%2746%27 font-size=%2742%27 font-family=%27sans-serif%27 font-weight=%27bold%27 text-anchor=%27middle%27 fill=%27%231a0e03%27%3EM%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    /* A short, readable column for the list */
+    main.notifs { max-width: 640px; }
+    main.notifs h1 { font-size: 1.5rem; margin: 4px 0 4px; }
+    #sub { margin: 0 0 16px; font-size: 0.85rem; }
+
+    /* One notification */
+    .nlist { display: grid; gap: 8px; }
+    .nitem {
+      display: flex; gap: 12px; align-items: center;
+      padding: 10px 12px; border-radius: 10px;
+      border: 1px solid var(--line); background: var(--card);
+    }
+    /* Not opened yet: orange edge and a soft orange background */
+    .nitem.unread {
+      border-color: rgba(255, 122, 26, 0.55);
+      background: rgba(255, 122, 26, 0.08);
+    }
+    .nitem:hover { border-color: var(--orange); }
+
+    /* Small square on the left: post picture, or a symbol for a follow */
+    .nthumb {
+      flex: 0 0 48px; width: 48px; height: 48px; border-radius: 8px;
+      overflow: hidden; background: var(--bg);
+      display: grid; place-items: center;
+    }
+    .nthumb img, .nthumb video { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .nthumb .ficon { font-size: 1.15rem; font-weight: 800; color: var(--orange); }
+
+    .ntext { min-width: 0; }
+    .ntext p { margin: 0; font-size: 0.92rem; line-height: 1.35; }
+    .ntext b { font-weight: 700; }
+    .ntext small { color: var(--muted); font-size: 0.78rem; }
+
+    #morewrap { margin: 14px 0 4px; }
+    #morewrap .btn { width: 100%; }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="index.html">MemeRoll</a>
+    <nav id="nav" class="nav"></nav>
+  </header>
+
+  <main class="notifs">
+    <h1>Notifications</h1>
+    <p id="sub" class="note">Likes, comments and new followers.</p>
+
+    <p id="note" class="note">Loading...</p>
+
+    <div id="list" class="nlist"></div>
+
+    <p id="empty" class="empty" hidden>
+      No notifications yet.<br>
+      <span class="note">When someone likes your post, comments on it or follows you, it shows up here.</span>
+    </p>
+
+    <div id="morewrap" hidden>
+      <button id="more" class="btn grey" type="button">Load more</button>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script type="module">
+    import { sb, getUser, initNav } from "./auth.js";
+    initNav();
+
+    const $ = function (id) { return document.getElementById(id); };
+    const note = $("note");
+    const list = $("list");
+    const PAGE = 20;          // notifications per page
+
+    let rows = [];            // notifications already on screen
+    const people = {};        // user id -> profile
+    const posts = {};         // meme id -> post
+    let loading = false;
+    const user = await getUser();
+
+    // What the person did, as a short English sentence
+    function actionText(kind) {
+      if (kind === "like") return "liked your post";
+      if (kind === "comment") return "commented on your post";
+      return "started following you";
+    }
+
+    // "just now", "5m ago", "3h ago", "2d ago", then a date
+    function timeAgo(iso) {
+      const sec = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+      if (sec < 60) return "just now";
+      const min = Math.floor(sec / 60);
+      if (min < 60) return min + "m ago";
+      const hr = Math.floor(min / 60);
+      if (hr < 24) return hr + "h ago";
+      const day = Math.floor(hr / 24);
+      if (day < 7) return day + "d ago";
+      return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+    }
+
+    // Names for the people and small pictures for the posts, in two requests
+    async function loadDetails(batch) {
+      const actorIds = [];
+      const memeIds = [];
+
+      batch.forEach(function (n) {
+        if (n.actor_id && !people[n.actor_id] && actorIds.indexOf(n.actor_id) === -1) {
+          actorIds.push(n.actor_id);
+        }
+        if (n.meme_id && !posts[n.meme_id] && memeIds.indexOf(n.meme_id) === -1) {
+          memeIds.push(n.meme_id);
+        }
+      });
+
+      if (actorIds.length) {
+        const res = await sb.from("profiles").select("id,username,display_name").in("id", actorIds);
+        (res.data || []).forEach(function (p) { people[p.id] = p; });
+      }
+      if (memeIds.length) {
+        const res = await sb.from("memes")
+          .select("id,anime_id,file_url,file_type,post_type")
+          .in("id", memeIds);
+        (res.data || []).forEach(function (m) { posts[m.id] = m; });
+      }
+    }
+
+    // One row of the list
+    function item(n) {
+      const p = people[n.actor_id] || {};
+      const name = p.display_name || p.username || "Someone";
+      const post = n.meme_id ? posts[n.meme_id] : null;
+
+      // Where a tap should go
+      let href = "";
+      if (n.kind === "follow") {
+        // profile.html?u= takes the username, not the user id
+        href = p.username
+          ? "profile.html?u=" + encodeURIComponent(p.username.toLowerCase())
+          : "";
+      } else if (post) {
+        href = "anime.html?id=" + post.anime_id +
+          ((post.post_type || "meme") === "fanart" ? "&t=fanart" : "");
+      }
+
+      // Left square: the post picture, or a symbol when there is no post
+      let media;
+      if (post && post.file_type === "video") {
+        media = el("video", { src: post.file_url, muted: true, playsInline: true, preload: "metadata" });
+      } else if (post) {
+        media = el("img", { src: post.file_url, alt: "", loading: "lazy" });
+      } else {
+        media = el("span", {
+          className: "ficon",
+          textContent: n.kind === "follow" ? "+" : (n.kind === "like" ? "\u2665" : "\uD83D\uDCAC")
+        });
+      }
+
+      const props = { className: "nitem" + (n.is_read ? "" : " unread") };
+      if (href) props.href = href;
+
+      return el(href ? "a" : "div", props, [
+        el("span", { className: "nthumb" }, [media]),
+        el("div", { className: "ntext" }, [
+          el("p", {}, [
+            el("b", { textContent: name }),
+            document.createTextNode(" " + actionText(n.kind))
+          ]),
+          el("small", { textContent: timeAgo(n.created_at) })
+        ])
+      ]);
+    }
+
+    // Opening this page counts as "seen": clear the unread marks
+    async function markAllRead() {
+      const unread = rows.some(function (n) { return !n.is_read; });
+      if (!unread) return;
+      await sb.from("notifications")
+        .update({ is_read: true })
+        .eq("user_id", user.id)
+        .eq("is_read", false);
+    }
+
+    // Load one page: the first 20, or the next 20
+    async function load(reset) {
+      if (loading) return;
+      loading = true;
+      $("more").disabled = true;
+      $("more").textContent = "Loading...";
+
+      const from = reset ? 0 : rows.length;
+      const res = await sb.from("notifications")
+        .select("id,actor_id,kind,meme_id,is_read,created_at")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .range(from, from + PAGE - 1);
+
+      loading = false;
+
+      if (res.error) {
+        note.textContent = "Could not load notifications. Check your internet and refresh the page.";
+        $("more").disabled = false;
+        $("more").textContent = "Load more";
+        return;
+      }
+
+      const batch = res.data || [];
+      if (reset) {
+        rows = [];
+        list.replaceChildren();
+      }
+
+      await loadDetails(batch);
+      batch.forEach(function (n) {
+        rows.push(n);
+        list.append(item(n));
+      });
+
+      note.hidden = true;
+      $("empty").hidden = rows.length > 0;
+      $("morewrap").hidden = batch.length < PAGE;
+      $("more").disabled = false;
+      $("more").textContent = "Load more";
+
+      await markAllRead();
+    }
+
+    $("more").onclick = function () { load(false); };
+
+    if (!user) {
+      // Not logged in: ask for login, then come back here
+      note.textContent = "";
+      note.append(document.createTextNode("Log in to see your notifications. "));
+      note.append(el("a", { href: "login.html?next=notifications.html", textContent: "Log in" }));
+    } else {
+      await load(true);
+    }
+  </script>
+</body>
+  </html>
