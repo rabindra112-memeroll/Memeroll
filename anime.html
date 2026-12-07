@@ -59,6 +59,42 @@
     }
     .meme .foot .edit:hover { color: var(--text); }
 
+    /* Comments button in the card footer */
+    .meme .foot .cmt {
+      flex: 0 0 auto; padding: 8px 10px;
+      border: 0; border-left: 1px solid var(--line);
+      background: transparent; color: var(--muted);
+      font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer;
+      white-space: nowrap;
+    }
+    .meme .foot .cmt:hover { color: var(--orange); }
+
+    /* Comments popup: the list and one comment */
+    .clist { display: grid; gap: 8px; max-height: 40vh; overflow-y: auto; margin: 0 0 12px; }
+    .clist .none { color: var(--muted); font-size: 0.9rem; margin: 0; }
+    .citem {
+      border: 1px solid var(--line); border-radius: 8px;
+      padding: 8px 10px; background: var(--card);
+    }
+    .citem .chead {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 0.75rem; color: var(--muted);
+    }
+    .citem .chead a { color: var(--orange); font-weight: 700; }
+    .citem .cdel {
+      margin-left: auto; border: 0; background: transparent; color: var(--muted);
+      font: inherit; font-size: 0.72rem; cursor: pointer; padding: 2px 4px;
+    }
+    .citem .cdel:hover { color: #ff8b7a; }
+    .citem p { margin: 4px 0 0; font-size: 0.9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+    /* The orange "Log in" link inside the comments popup */
+    .reportbox .morelink { color: var(--orange); font-weight: 600; }
+
+    /* Some pieces inside the popup use display:grid or inline-block,
+       so the hidden attribute needs a little help */
+    .reportbox [hidden] { display: none !important; }
+
     /* Very small phones (320px wide): Download gets its own line */
     @media (max-width: 340px) {
       .meme .acts { flex-wrap: wrap; }
@@ -170,6 +206,25 @@
     </div>
   </dialog>
 
+  <!-- Comments popup: opens from the Comments button on any card -->
+  <dialog id="cbox" class="reportbox">
+    <h2>Comments</h2>
+    <p id="cfor" class="note small"></p>
+    <div id="clist" class="clist"></div>
+    <div class="form">
+      <label id="cwrite">Write a comment (max 300 characters)
+        <textarea id="cbody" rows="2" maxlength="300"
+          placeholder="Say something nice"></textarea>
+      </label>
+      <p id="clogin" class="note" hidden></p>
+      <p id="cmsg" class="note" role="status"></p>
+      <div class="dlgrow">
+        <button id="cclose" class="btn grey" type="button">Close</button>
+        <button id="csend" class="btn" type="button">Send</button>
+      </div>
+    </div>
+  </dialog>
+
   <script src="app.js"></script>
   <script type="module">
     import { sb, getUser, isAdmin, initNav } from "./auth.js";
@@ -207,6 +262,11 @@
 
     // Uploader profiles: id -> { username, display_name }
     const people = new Map();
+
+    // Comments: how many each post has, and the button on each card
+    const counts = new Map();   // meme id -> number of comments
+    const cmtBtns = new Map();  // meme id -> the Comments button
+    let cmtMeme = null;         // the post whose popup is open
 
     // ---- Admin edit: fix the type, series, title, description or tags ----
 
@@ -434,6 +494,180 @@
       }
     }
 
+    // ---- Comments ---------------------------------------------------------
+
+    // "just now", "5 mins ago", "2 hours ago", "3 days ago"
+    function ago(iso) {
+      const secs = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+      if (secs < 60) return "just now";
+      const mins = Math.round(secs / 60);
+      if (mins < 60) return mins + (mins === 1 ? " min ago" : " mins ago");
+      const hours = Math.round(mins / 60);
+      if (hours < 24) return hours + (hours === 1 ? " hour ago" : " hours ago");
+      const days = Math.round(hours / 24);
+      return days + (days === 1 ? " day ago" : " days ago");
+    }
+
+    // Keep the number on the card in step with the list
+    function refreshCommentBadge(m) {
+      const b = cmtBtns.get(m.id);
+      if (b) b.textContent = "\uD83D\uDCAC " + (counts.get(m.id) || 0);
+    }
+
+    // One comment in the list
+    function commentRow(c) {
+      const who = people.get(c.user_id);
+      const head = el("div", { className: "chead" });
+
+      if (who) {
+        head.append(el("a", {
+          href: "profile.html?u=" + encodeURIComponent(who.username),
+          textContent: "@" + who.username
+        }));
+      } else {
+        head.append(el("span", { textContent: "@someone" }));
+      }
+      head.append(el("span", { textContent: "\u00B7 " + ago(c.created_at) }));
+
+      // Your own comment, or any comment when you are the admin
+      if (user && (c.user_id === user.id || admin)) {
+        const del = el("button", { type: "button", className: "cdel", textContent: "Delete" });
+        del.onclick = function () { removeComment(c, del); };
+        head.append(del);
+      }
+
+      return el("div", { className: "citem" }, [
+        head,
+        el("p", { textContent: c.body })
+      ]);
+    }
+
+    // Read the comments of one post and draw them
+    async function loadComments(memeId) {
+      const list = document.getElementById("clist");
+      const res = await sb.from("comments")
+        .select("id,user_id,body,created_at")
+        .eq("meme_id", memeId)
+        .order("created_at", { ascending: true })
+        .limit(100);
+
+      if (res.error) {
+        list.replaceChildren(el("p", { className: "none", textContent: "Could not load the comments." }));
+        return;
+      }
+
+      const rowsC = res.data || [];
+
+      // Names for the people who wrote (the uploaders are already loaded)
+      const ids = [];
+      rowsC.forEach(function (c) {
+        if (ids.indexOf(c.user_id) === -1) ids.push(c.user_id);
+      });
+      if (ids.length) {
+        const pr = await sb.from("profiles").select("id,username,display_name").in("id", ids);
+        if (!pr.error) (pr.data || []).forEach(function (p) { people.set(p.id, p); });
+      }
+
+      if (!rowsC.length) {
+        list.replaceChildren(el("p", {
+          className: "none",
+          textContent: "No comments yet. Be the first!"
+        }));
+        return;
+      }
+      list.replaceChildren.apply(list, rowsC.map(commentRow));
+    }
+
+    // Open the popup for one post
+    async function openComments(m) {
+      cmtMeme = m;
+      const msg = document.getElementById("cmsg");
+      const body = document.getElementById("cbody");
+      msg.textContent = "";
+      body.value = "";
+      document.getElementById("cfor").textContent =
+        (m.title || (m.post_type === "fanart" ? "Fanart" : "Meme")) + " \u00B7 " + (animeName || "");
+
+      // A guest can read, but must log in before writing
+      const guest = !user;
+      document.getElementById("cwrite").hidden = guest;
+      document.getElementById("csend").hidden = guest;
+      const login = document.getElementById("clogin");
+      login.hidden = !guest;
+      if (guest) {
+        login.replaceChildren(
+          el("a", {
+            className: "morelink",
+            href: "login.html?next=" + encodeURIComponent("anime.html?id=" + id),
+            textContent: "Log in"
+          }),
+          document.createTextNode(" to write a comment.")
+        );
+      }
+
+      document.getElementById("clist").replaceChildren(el("p", {
+        className: "none", textContent: "Loading..."
+      }));
+      document.getElementById("cbox").showModal();
+      await loadComments(m.id);
+    }
+
+    // Delete one comment (your own, or any when you are the admin)
+    async function removeComment(c, btn) {
+      if (!confirm("Delete this comment?")) return;
+      btn.disabled = true;
+      const res = await sb.from("comments").delete().eq("id", c.id);
+      if (res.error) {
+        btn.disabled = false;
+        document.getElementById("cmsg").textContent = "Could not delete: " + res.error.message;
+        return;
+      }
+      if (cmtMeme) {
+        counts.set(cmtMeme.id, Math.max(0, (counts.get(cmtMeme.id) || 1) - 1));
+        refreshCommentBadge(cmtMeme);
+        await loadComments(cmtMeme.id);
+      }
+    }
+
+    // Send the text in the box
+    document.getElementById("csend").onclick = async function () {
+      if (!user || !cmtMeme) return;
+      const msg = document.getElementById("cmsg");
+      const box = document.getElementById("cbody");
+      const text = box.value.trim();
+
+      if (!text) { msg.textContent = "Please write something first."; return; }
+      if (text.length > 300) { msg.textContent = "Please keep it under 300 characters."; return; }
+
+      const btn = this;
+      btn.disabled = true;
+      msg.textContent = "Sending...";
+      const res = await sb.from("comments").insert({
+        meme_id: cmtMeme.id,
+        user_id: user.id,
+        body: text
+      });
+      btn.disabled = false;
+
+      if (res.error) {
+        msg.textContent = /too many|wait a few/i.test(res.error.message)
+          ? res.error.message
+          : "Could not send: " + res.error.message;
+        return;
+      }
+
+      box.value = "";
+      msg.textContent = "";
+      counts.set(cmtMeme.id, (counts.get(cmtMeme.id) || 0) + 1);
+      refreshCommentBadge(cmtMeme);
+      await loadComments(cmtMeme.id);
+    };
+
+    document.getElementById("cclose").onclick = function () {
+      document.getElementById("cbox").close();
+      cmtMeme = null;
+    };
+
     // Build one meme card
     function memeCard(m) {
       const media = m.file_type === "video"
@@ -499,8 +733,16 @@
       const rep = el("button", { type: "button", className: "report", textContent: "Report" });
       rep.onclick = function () { askReport(m); };
 
-      // Report is for everyone; Edit appears only for the admin account
-      const foot = el("div", { className: "foot" }, [rep]);
+      // Comments: the number sits on the button
+      const cmt = el("button", {
+        type: "button", className: "cmt", title: "Comments",
+        textContent: "\uD83D\uDCAC " + (counts.get(m.id) || 0)
+      });
+      cmt.onclick = function () { openComments(m); };
+      cmtBtns.set(m.id, cmt);
+
+      // Report and Comments are for everyone; Edit appears only for the admin
+      const foot = el("div", { className: "foot" }, [cmt, rep]);
       if (admin) {
         const edit = el("button", { type: "button", className: "edit", textContent: "Edit" });
         edit.onclick = function () { openEdit(m); };
@@ -619,6 +861,17 @@
             }
           }
 
+          // How many comments each post has, for the number on the button
+          const ids2 = rows.map(function (m) { return m.id; });
+          if (ids2.length) {
+            const cc = await sb.from("comments").select("meme_id").in("meme_id", ids2);
+            if (!cc.error) {
+              (cc.data || []).forEach(function (c) {
+                counts.set(c.meme_id, (counts.get(c.meme_id) || 0) + 1);
+              });
+            }
+          }
+
           note.hidden = true;
           sections.hidden = false;
           update();
@@ -631,4 +884,4 @@
     }
   </script>
 </body>
-  </html>
+            </html>
