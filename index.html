@@ -22,7 +22,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%23ff7a1a%27/%3E%3Ctext x=%2732%27 y=%2746%27 font-size=%2742%27 font-family=%27sans-serif%27 font-weight=%27bold%27 text-anchor=%27middle%27 fill=%27%231a0e03%27%3EM%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
   <style>
-    /* Tabs: Recent | Top | Fanart | Titles */
+    /* Tabs: Latest | Top | Fanart | Titles */
     .tabs {
       display: flex; gap: 4px; margin: 0 0 18px; overflow-x: auto;
       border-bottom: 1px solid var(--line);
@@ -82,6 +82,10 @@
     #morewrap { margin: 16px 0 4px; }
     #morewrap .btn { width: 100%; }
 
+    /* The same "Load more" under the latest uploads */
+    #recentmorewrap { margin: 16px 0 4px; }
+    #recentmorewrap .btn { width: 100%; }
+
     /* These use display:flex, so the hidden attribute needs a little help */
     .tabs[hidden], .chips[hidden] { display: none; }
 
@@ -103,16 +107,19 @@
 
     <!-- Tab bar: only one section is visible at a time -->
     <div id="tabs" class="tabs" hidden>
-      <button class="tab on" type="button" data-tab="recent">Recent</button>
+      <button class="tab on" type="button" data-tab="recent">Latest</button>
       <button class="tab" type="button" data-tab="top">Top</button>
       <button class="tab" type="button" data-tab="fanart">Fanart</button>
       <button class="tab" type="button" data-tab="anime">Titles</button>
     </div>
 
-    <!-- 1. Latest uploads -->
+    <!-- 1. Latest uploads: memes and fanart, newest first -->
     <section id="sec-recent" hidden>
       <div id="recent" class="memes"></div>
-      <p id="recentempty" class="note" hidden>No memes yet.</p>
+      <p id="recentempty" class="note" hidden>No uploads yet.</p>
+      <div id="recentmorewrap" hidden>
+        <button id="recentmore" class="btn grey" type="button">Load more</button>
+      </div>
     </section>
 
     <!-- 2. Best of both counters -->
@@ -175,13 +182,22 @@
       const postcount = document.getElementById("postcount");
       const postgrid = document.getElementById("postgrid");
       const titlehead = document.getElementById("titlehead");
+      const recentgrid = document.getElementById("recent");
+      const recentmore = document.getElementById("recentmore");
+      const recentmorewrap = document.getElementById("recentmorewrap");
 
       // The four kinds of titles, in the order they are shown
       const KINDS = { anime: "Anime", donghua: "Donghua", manhwa: "Manhwa", manhua: "Manhua" };
       const ORDER = { anime: 0, donghua: 1, manhwa: 2, manhua: 3 };
 
-      const PAGE = 24;    // titles per "page" (24 cards at a time)
-      let shownCount = PAGE; // how many of them are on screen now
+      const PAGE = 24;      // titles per "page" (24 cards at a time)
+      const LATEST = 12;    // posts per "page" in the Latest tab
+      let shownCount = PAGE; // how many titles are on screen now
+      let latestShown = 0;   // how many latest posts are on screen now
+
+      // The columns every post card needs
+      const POST_FIELDS = "id,anime_id,file_url,file_type,post_type,like_count," +
+        "download_count,created_at";
 
       let list = [];      // title rows
       let stats = {};     // title id -> { meme_count, fanart_count, likes, downloads }
@@ -337,24 +353,48 @@
         });
       }
 
+      // Draw the newest posts (memes and fanart together)
+      function drawLatest(rows) {
+        recentgrid.replaceChildren.apply(recentgrid, rows.map(function (m) {
+          return memeCard(m, (m.post_type || "meme") === "fanart");
+        }));
+        latestShown = rows.length;
+        document.getElementById("recentempty").hidden = rows.length > 0;
+        recentmorewrap.hidden = rows.length < LATEST;
+      }
+
+      // Load more of the Latest tab: the next 12 posts
+      recentmore.onclick = async function () {
+        recentmore.disabled = true;
+        recentmore.textContent = "Loading...";
+        try {
+          const more = await db("memes?status=eq.approved&select=" + POST_FIELDS +
+            "&order=created_at.desc&limit=" + LATEST + "&offset=" + latestShown);
+          more.forEach(function (m) {
+            recentgrid.append(memeCard(m, (m.post_type || "meme") === "fanart"));
+          });
+          latestShown += more.length;
+          recentmorewrap.hidden = more.length < LATEST;
+        } catch (e) {
+          // keep the button, so it can be tried again
+        }
+        recentmore.disabled = false;
+        recentmore.textContent = "Load more";
+      };
+
       // Load the meme tabs and the fanart tab
       async function loadMemes() {
-        const fields = "id,anime_id,file_url,file_type,like_count,download_count";
-        const memeOnly = "memes?status=eq.approved&post_type=eq.meme&select=" + fields;
+        const memeOnly = "memes?status=eq.approved&post_type=eq.meme&select=" + POST_FIELDS;
         const [recent, liked, down, art] = await Promise.all([
-          db(memeOnly + "&order=created_at.desc&limit=12"),
+          db("memes?status=eq.approved&select=" + POST_FIELDS +
+            "&order=created_at.desc&limit=" + LATEST),
           db(memeOnly + "&order=like_count.desc,created_at.desc&limit=8"),
           db(memeOnly + "&order=download_count.desc,created_at.desc&limit=8"),
-          db("memes?status=eq.approved&post_type=eq.fanart&select=" + fields +
+          db("memes?status=eq.approved&post_type=eq.fanart&select=" + POST_FIELDS +
             "&order=created_at.desc&limit=12")
         ]);
 
-        if (recent.length) {
-          document.getElementById("recent").replaceChildren.apply(
-            document.getElementById("recent"), recent.map(function (m) { return memeCard(m); }));
-        } else {
-          document.getElementById("recentempty").hidden = false;
-        }
+        drawLatest(recent);
 
         if (liked.length) {
           document.getElementById("topliked").replaceChildren.apply(
@@ -440,17 +480,16 @@
         postcount.textContent = "\u00B7 searching...";
         posthits.hidden = false;
 
-        const fields = "id,anime_id,file_url,file_type,post_type,like_count,download_count,created_at";
         const like = "or=(title.ilike.*" + encodeURIComponent(term) +
           "*,description.ilike.*" + encodeURIComponent(term) + "*)";
         const urls = ["memes?status=eq.approved&" + like +
-          "&select=" + fields + "&order=created_at.desc&limit=24"];
+          "&select=" + POST_FIELDS + "&order=created_at.desc&limit=24"];
 
         // One word can also be a tag, like "funny"
         if (term.indexOf(" ") === -1) {
           const tag = encodeURIComponent(term.toLowerCase());
           urls.push("memes?status=eq.approved&tags=cs.{" + tag +
-            "}&select=" + fields + "&order=created_at.desc&limit=24");
+            "}&select=" + POST_FIELDS + "&order=created_at.desc&limit=24");
         }
 
         let rows = [];
@@ -521,4 +560,4 @@
     };
   </script>
 </body>
-</html>
+  </html>
