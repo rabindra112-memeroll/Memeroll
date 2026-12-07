@@ -61,9 +61,16 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px 14px 40px; }
 .meme .btn { display: block; border-radius: 0; text-align: center; }
 .empty { text-align: center; padding: 40px 10px; }
 
-/* Top-right menu (Admin / Upload / People / Profile / Contact / Log out) */
+/* Top-right menu (bell / Admin / Upload / People / Profile / Contact / Log out) */
 .nav { display: flex; gap: 16px; align-items: center; font-weight: 600; }
 .nav a { color: var(--text); }
+/* The bell and its small unread number */
+.nav .bell { display: inline-flex; align-items: center; gap: 4px; }
+.nav .bell .count {
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+  background: var(--orange); color: #1a0e03;
+  font-size: 0.68rem; font-weight: 800; line-height: 18px; text-align: center;
+}
 
 /* Login + upload forms */
 .narrow { max-width: 480px; }
