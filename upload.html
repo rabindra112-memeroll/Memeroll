@@ -64,12 +64,28 @@
     .pgroup[open] summary::after { content: "\25B4"; }
     .pitems { max-height: 40vh; overflow-y: auto; border-top: 1px solid var(--line); }
     .pitem {
-      display: block; width: 100%; text-align: left; padding: 10px 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      width: 100%; text-align: left; padding: 11px 12px;
       border: 0; border-bottom: 1px solid var(--line); background: transparent;
       color: var(--text); font: inherit; cursor: pointer;
     }
     .pitem:last-child { border-bottom: 0; }
-    .pitem.on { color: var(--orange); font-weight: 700; }
+    .pitem:active { background: rgba(255, 122, 26, 0.12); }
+    .pkind {
+      color: var(--muted); font-size: 0.68rem; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.04em; flex: none;
+    }
+
+    /* Search results inside the picker */
+    /* .plist is display:grid, so the hidden attribute needs a little help */
+    .plist[hidden], .empty[hidden] { display: none; }
+    #pcount { margin: 0 0 8px; }
+    #pno { padding: 18px 8px; }
+    #pno p { margin: 0 0 12px; }
+
+    /* Two buttons side by side at the bottom of the popup */
+    .dlgrow { display: flex; gap: 10px; margin-top: 10px; }
+    .dlgrow .btn { flex: 1; }
 
     /* Warnings from the picture auto-check */
     .warnbox {
@@ -144,8 +160,19 @@
   <!-- Series picker: Anime / Donghua / Manhwa / Manhua groups, tap to open -->
   <dialog id="picker" class="pickbox">
     <h2>Choose a series</h2>
-    <input id="psearch" type="search" placeholder="Search, e.g. naruto or lookism" autocomplete="off">
+    <input id="psearch" type="search" placeholder="Type a name, e.g. naruto"
+      autocomplete="off" enterkeyhint="go" aria-label="Search series">
+    <p id="pcount" class="note small" hidden></p>
+    <!-- Browse view: one group per kind (shown when the box is empty) -->
     <div id="plist" class="plist"></div>
+    <!-- Search view: one flat list of matches (shown while typing) -->
+    <div id="pflat" class="plist" hidden></div>
+    <!-- Nothing matched: offer to ask the admin for it -->
+    <div id="pno" class="empty" hidden>
+      <p id="pnomsg"></p>
+      <button id="preq" class="btn" type="button">Request this series</button>
+      <p id="preqmsg" class="note"></p>
+    </div>
     <div class="dlgrow">
       <button id="pcancel" class="btn grey" type="button">Cancel</button>
     </div>
@@ -326,7 +353,19 @@
     $("tmeme").onclick = function () { setType("meme"); };
     $("tfan").onclick = function () { setType("fanart"); };
 
-    // Build one collapsible group per kind
+    // ---- Series picker ---------------------------------------------------
+    // One row per series, with its kind on the right side
+    function seriesButton(a, k) {
+      const b = el("button", { type: "button", className: "pitem" }, [
+        el("span", { textContent: a.title }),
+        el("span", { className: "pkind", textContent: KINDS[k] || "Anime" })
+      ]);
+      b.dataset.title = a.title;
+      b.onclick = function () { choose(a, k); };
+      return b;
+    }
+
+    // Browse view: one collapsible group per kind
     function buildPicker() {
       const box = $("plist");
       const groups = [];
@@ -335,61 +374,123 @@
         if (!rows.length) return;
 
         const items = el("div", { className: "pitems" });
-        rows.forEach(function (a) {
-          const b = el("button", { type: "button", className: "pitem", textContent: a.title });
-          b.dataset.kind = k;
-          b.dataset.title = a.title.toLowerCase();
-          b.onclick = function () { choose(a, k); };
-          items.append(b);
-        });
+        rows.forEach(function (a) { items.append(seriesButton(a, k)); });
 
-        const d = el("details", { className: "pgroup" }, [
+        groups.push(el("details", { className: "pgroup" }, [
           el("summary", { textContent: KINDS[k] + " (" + rows.length + ")" }),
           items
-        ]);
-        groups.push(d);
+        ]));
       });
       box.replaceChildren.apply(box, groups);
     }
 
-    // A series was tapped in the picker
+    // A series was chosen: remember it, write it on the button, close
     function choose(a, k) {
       chosen = { id: a.id, title: a.title, kind: k };
       $("pick").textContent = a.title;
-      $("pickedkind").textContent = KINDS[k];
+      $("pickedkind").textContent = (KINDS[k] || "Anime") + " \u00B7 tap the button to change";
       $("picker").close();
-      document.querySelectorAll(".pitem").forEach(function (b) {
-        b.classList.toggle("on", b.textContent === a.title && b.dataset.kind === k);
-      });
     }
 
-    // Open the picker fresh: no search, all groups closed
+    // Empty search box: show the groups and hide the search results
+    function showBrowse() {
+      $("plist").hidden = false;
+      $("pflat").hidden = true;
+      $("pcount").hidden = true;
+      $("pno").hidden = true;
+    }
+
+    // Open the picker fresh: empty box, groups closed, keyboard ready
     $("pick").onclick = function () {
       $("psearch").value = "";
-      document.querySelectorAll(".pgroup").forEach(function (g) {
-        g.hidden = false;
-        g.open = false;
-      });
-      document.querySelectorAll(".pitem").forEach(function (b) { b.hidden = false; });
+      document.querySelectorAll(".pgroup").forEach(function (g) { g.open = false; });
+      showBrowse();
       $("picker").showModal();
+      $("psearch").focus(); // so the keyboard opens right away
     };
 
     $("pcancel").onclick = function () { $("picker").close(); };
 
-    // Search inside the picker: hide other series, open the groups that match
-    $("psearch").addEventListener("input", function () {
-      const q = this.value.trim().toLowerCase();
-      document.querySelectorAll(".pgroup").forEach(function (g) {
-        let any = false;
-        g.querySelectorAll(".pitem").forEach(function (b) {
-          const hit = !q || b.dataset.title.includes(q);
-          b.hidden = !hit;
-          if (hit) any = true;
-        });
-        g.hidden = !any;
-        g.open = Boolean(q) && any;
+    // A text that is easy to compare: small letters, single spaces
+    function tidy(text) {
+      return String(text || "").toLowerCase().replace(/\s+/g, " ").trim();
+    }
+
+    // Every series whose name contains what was typed.
+    // The second test ignores spaces and punctuation, so "solo leveling",
+    // "sololeveling" and "solo-leveling" all find the same series.
+    function matchesFor(q) {
+      const word = tidy(q);
+      if (!word) return [];
+      const bare = word.replace(/[^a-z0-9]/g, "");
+      return animes.filter(function (a) {
+        const t = tidy(a.title);
+        if (t.includes(word)) return true;
+        return bare.length > 0 && t.replace(/[^a-z0-9]/g, "").includes(bare);
       });
+    }
+
+    let lastMatches = [];  // the rows on screen right now
+    let autoTimer = null;  // "only one match: choose it" timer
+
+    // Draw the results while the user types
+    function searchPicker() {
+      const q = $("psearch").value;
+      const word = tidy(q);
+
+      if (!word) { lastMatches = []; showBrowse(); return; }
+
+      const rows = matchesFor(q);
+      lastMatches = rows;
+
+      $("plist").hidden = true;
+      $("pcount").hidden = false;
+      $("pcount").textContent = rows.length + " series found";
+      $("pno").hidden = rows.length > 0;
+      $("pflat").hidden = rows.length === 0;
+      $("pflat").replaceChildren.apply($("pflat"), rows.map(function (a) {
+        return seriesButton(a, a.kind || "anime");
+      }));
+      if (!rows.length) {
+        $("pnomsg").textContent = "No series matches \u201C" + q.trim() + "\u201D yet.";
+      }
+
+      // Exactly one match? Choose it after a short pause, so a slow typer is
+      // not cut off in the middle of the name.
+      if (autoTimer) clearTimeout(autoTimer);
+      if (rows.length === 1 && word.length >= 3) {
+        const only = rows[0];
+        autoTimer = setTimeout(function () {
+          if (tidy($("psearch").value) === word) choose(only, only.kind || "anime");
+        }, 900);
+      }
+    }
+
+    $("psearch").addEventListener("input", searchPicker);
+
+    // Enter on the phone keyboard chooses the only match
+    $("psearch").addEventListener("keydown", function (e) {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+      if (lastMatches.length === 1) {
+        choose(lastMatches[0], lastMatches[0].kind || "anime");
+      } else if (lastMatches.length > 1) {
+        $("pcount").textContent = "Tap the series you want.";
+      }
     });
+
+    // Ask the admin to add a series that is not in the list yet
+    $("preq").onclick = async function () {
+      const msg = $("preqmsg");
+      const title = $("psearch").value.trim().slice(0, 100);
+      if (title.length < 2) { msg.textContent = "Type the series name first."; return; }
+      const me = await getUser();
+      if (!me) { location.href = "login.html?next=upload.html"; return; }
+      msg.textContent = "Sending...";
+      const res = await sb.from("anime_requests").insert({ title: title, requested_by: me.id });
+      msg.textContent = res.error ? "Could not send: " + res.error.message : "Request sent. Thank you!";
+    };
 
     const user = await getUser();
     if (!user) {
@@ -526,6 +627,9 @@
 
         if (done) {
           $("form").reset();
+          chosen = null;                      // the series button starts fresh too
+          $("pick").textContent = "Choose a series";
+          $("pickedkind").textContent = "";
           $("picked").textContent = "";
           $("bar").hidden = true;
           $("fill").style.width = "0%";
@@ -535,4 +639,4 @@
     }
   </script>
   </body>
-  </html>
+          </html>
