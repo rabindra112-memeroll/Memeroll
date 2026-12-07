@@ -81,13 +81,21 @@
     #titlecount { margin: 0 0 10px; }
     #morewrap { margin: 16px 0 4px; }
     #morewrap .btn { width: 100%; }
+
+    /* These use display:flex, so the hidden attribute needs a little help */
+    .tabs[hidden], .chips[hidden] { display: none; }
+
+    /* Posts that match the search text, shown above the title list */
+    #posthits { margin: 0 0 18px; }
+    #posthits h2 { font-size: 1rem; margin: 0 0 10px; }
+    #posthits h2 span { color: var(--muted); font-weight: 500; font-size: 0.85rem; }
   </style>
 </head>
 <body>
   <header class="top">
     <a class="logo" href="index.html">MemeRoll</a>
     <nav id="nav" class="nav"></nav>
-    <input id="search" type="search" placeholder="Search anime" autocomplete="off" aria-label="Title search">
+    <input id="search" type="search" placeholder="Search series or posts" autocomplete="off" aria-label="Search series and posts">
   </header>
 
   <main>
@@ -125,6 +133,12 @@
 
     <!-- 4. Every title, with its totals -->
     <section id="sec-anime" hidden>
+      <!-- Posts that match the search text (only while searching) -->
+      <div id="posthits" hidden>
+        <h2>Posts <span id="postcount"></span></h2>
+        <div id="postgrid" class="memes"></div>
+      </div>
+      <p id="titlehead" class="note small" hidden>Titles</p>
       <div id="chips" class="chips" hidden></div>
       <p id="titlecount" class="note small"></p>
       <div id="grid" class="grid"></div>
@@ -157,6 +171,10 @@
       const morewrap = document.getElementById("morewrap");
       const more = document.getElementById("more");
       const titlecount = document.getElementById("titlecount");
+      const posthits = document.getElementById("posthits");
+      const postcount = document.getElementById("postcount");
+      const postgrid = document.getElementById("postgrid");
+      const titlehead = document.getElementById("titlehead");
 
       // The four kinds of titles, in the order they are shown
       const KINDS = { anime: "Anime", donghua: "Donghua", manhwa: "Manhwa", manhua: "Manhua" };
@@ -169,6 +187,8 @@
       let stats = {};     // title id -> { meme_count, fanart_count, likes, downloads }
       let kind = "all";   // current chip
       const titles = {};
+      let postHits = 0;   // posts that match the current search
+      let searchSeq = 0;  // newest search wins; older answers are ignored
 
       // Show one tab, hide the other three
       function showTab(name) {
@@ -253,7 +273,16 @@
 
         const shown = matching.slice(0, shownCount);
         grid.replaceChildren.apply(grid, shown.map(animeCard));
-        none.hidden = matching.length > 0;
+
+        // While searching, a "Titles" label sits above the cards and the
+        // kind chips go away (the search looks at every kind)
+        const searching = q.length >= 2;
+        titlehead.hidden = !searching || !matching.length;
+        titlehead.textContent = searching ? "Titles \u00B7 " + matching.length + " found" : "Titles";
+        chips.hidden = searching || !chips.children.length;
+
+        // The "not found" box only when neither posts nor titles match
+        none.hidden = matching.length > 0 || postHits > 0;
         document.getElementById("missing").textContent =
           q ? "We couldn\u2019t find \u201C" + box.value.trim() + "\u201D yet." : "No titles yet.";
 
@@ -367,9 +396,95 @@
       } catch (e) {
         note.textContent = "Couldn\u2019t load the title list. Check your internet and refresh the page.";
       }
+      // One search result card: the post title first, then the series name
+      function hitCard(m) {
+        const art = (m.post_type || "meme") === "fanart";
+        const media = m.file_type === "video"
+          ? el("video", { src: m.file_url, muted: true, playsInline: true, preload: "metadata" })
+          : el("img", { src: m.file_url, alt: art ? "Fanart" : "Meme", loading: "lazy" });
+        return el("a", {
+          className: "meme",
+          href: "anime.html?id=" + m.anime_id + (art ? "&t=fanart" : "")
+        }, [
+          media,
+          el("div", { className: "meta" }, [
+            el("b", { textContent: m.title || (art ? "Fanart" : "Meme") }),
+            el("span", {
+              textContent: (art ? "Fanart \u00B7 " : "") + (titles[m.anime_id] || "Title") +
+                " \u00B7 \u2665 " + (m.like_count || 0) + " \u00B7 \u2193 " + (m.download_count || 0)
+            })
+          ])
+        ]);
+      }
+
+      // ---- Post search ------------------------------------------------------
+      // A small cleanup, so a typed "(" or "," cannot break the database query
+      function cleanTerm(q) {
+        return q.replace(/[(),.*{}%"\\]/g, " ").replace(/\s+/g, " ").trim();
+      }
+
+      // Look for posts whose title or description (or one tag) matches
+      async function searchPosts(q) {
+        const seq = ++searchSeq;
+        const term = cleanTerm(q);
+
+        // Too short to search: put the normal title list back
+        if (q.trim().length < 2 || !term) {
+          postHits = 0;
+          postgrid.replaceChildren();
+          posthits.hidden = true;
+          draw(true);
+          return;
+        }
+
+        postcount.textContent = "\u00B7 searching...";
+        posthits.hidden = false;
+
+        const fields = "id,anime_id,file_url,file_type,post_type,like_count,download_count,created_at";
+        const like = "or=(title.ilike.*" + encodeURIComponent(term) +
+          "*,description.ilike.*" + encodeURIComponent(term) + "*)";
+        const urls = ["memes?status=eq.approved&" + like +
+          "&select=" + fields + "&order=created_at.desc&limit=24"];
+
+        // One word can also be a tag, like "funny"
+        if (term.indexOf(" ") === -1) {
+          const tag = encodeURIComponent(term.toLowerCase());
+          urls.push("memes?status=eq.approved&tags=cs.{" + tag +
+            "}&select=" + fields + "&order=created_at.desc&limit=24");
+        }
+
+        let rows = [];
+        try {
+          const parts = await Promise.all(urls.map(function (u) { return db(u); }));
+          const seen = {};
+          parts.forEach(function (part) {
+            part.forEach(function (m) {
+              if (!seen[m.id]) { seen[m.id] = true; rows.push(m); }
+            });
+          });
+        } catch (e) {
+          rows = [];
+        }
+
+        if (seq !== searchSeq) return; // a newer search already started
+
+        rows.sort(function (a, b) { return new Date(b.created_at) - new Date(a.created_at); });
+        postHits = rows.length;
+        postcount.textContent = rows.length
+          ? "\u00B7 " + rows.length + " found for \u201C" + q.trim() + "\u201D"
+          : "";
+        posthits.hidden = !rows.length;
+        postgrid.replaceChildren.apply(postgrid, rows.map(hitCard));
+        draw(true);
+      }
+
+      // Wait until the typing stops, so every key does not send a request
+      let searchTimer = null;
+
       // Typing in the search box jumps to the title list and clears the chip
       box.addEventListener("input", function () {
-        if (box.value.trim()) {
+        const q = box.value.trim();
+        if (q) {
           showTab("anime");
           if (kind !== "all") {
             kind = "all";
@@ -379,6 +494,13 @@
           }
         }
         draw(true);
+
+        if (searchTimer) clearTimeout(searchTimer);
+        if (q.length < 2) {
+          searchPosts(q);
+        } else {
+          searchTimer = setTimeout(function () { searchPosts(q); }, 350);
+        }
       });
     })();
   </script>
@@ -399,4 +521,4 @@
     };
   </script>
 </body>
-                                                                 </html>
+</html>
