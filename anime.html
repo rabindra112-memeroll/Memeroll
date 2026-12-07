@@ -69,29 +69,107 @@
     }
     .meme .foot .cmt:hover { color: var(--orange); }
 
-    /* Comments popup: the list and one comment */
-    .clist { display: grid; gap: 8px; max-height: 40vh; overflow-y: auto; margin: 0 0 12px; }
-    .clist .none { color: var(--muted); font-size: 0.9rem; margin: 0; }
-    .citem {
-      border: 1px solid var(--line); border-radius: 8px;
-      padding: 8px 10px; background: var(--card);
+    /* Comments sheet: tall, full width, opens from the bottom like a video app */
+    .cbox {
+      width: 100%; max-width: 640px; height: 92vh;
+      margin: auto auto 0; padding: 0;
+      border: 1px solid var(--line); border-bottom: 0;
+      border-radius: 16px 16px 0 0;
+      background: var(--bg); color: var(--text);
+      overflow: hidden;
     }
-    .citem .chead {
-      display: flex; align-items: center; gap: 6px;
-      font-size: 0.75rem; color: var(--muted);
-    }
-    .citem .chead a { color: var(--orange); font-weight: 700; }
-    .citem .cdel {
-      margin-left: auto; border: 0; background: transparent; color: var(--muted);
-      font: inherit; font-size: 0.72rem; cursor: pointer; padding: 2px 4px;
-    }
-    .citem .cdel:hover { color: #ff8b7a; }
-    .citem p { margin: 4px 0 0; font-size: 0.9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+    /* Only when open: a column with a fixed top bar, a scrolling list and a fixed write box */
+    .cbox[open] { display: flex; flex-direction: column; }
+    .cbox::backdrop { background: rgba(0, 0, 0, 0.7); }
+    .cbox [hidden] { display: none !important; }
 
-    /* The orange "Log in" link inside the comments popup */
-    .reportbox .morelink { color: var(--orange); font-weight: 600; }
+    .cheadbar {
+      display: flex; align-items: center; gap: 10px;
+      padding: 12px 14px 10px; border-bottom: 1px solid var(--line);
+    }
+    .cheadbar h2 { margin: 0; font-size: 1.05rem; }
+    .cheadbar .ccount { color: var(--muted); font-weight: 500; font-size: 0.9rem; }
+    .cclose {
+      margin-left: auto; border: 0; background: transparent;
+      color: var(--muted); font: inherit; font-size: 1.05rem;
+      cursor: pointer; padding: 4px 8px;
+    }
+    .cclose:hover { color: var(--text); }
+    .cfor { margin: 8px 14px 0; }
 
-    /* Some pieces inside the popup use display:grid or inline-block,
+    /* The scrolling list */
+    .clist {
+      flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain;
+      padding: 12px 14px 16px;
+    }
+    .clist .cnone { color: var(--muted); font-size: 0.9rem; margin: 0; }
+
+    /* One comment */
+    .citem { margin: 0 0 16px; }
+    .citem.reply { margin: 0 0 10px; }
+    .crow { display: flex; gap: 10px; }
+    .cavatar {
+      flex: 0 0 34px; width: 34px; height: 34px; border-radius: 50%;
+      display: grid; place-items: center;
+      background: var(--card); border: 1px solid var(--line);
+      color: var(--orange); font-size: 0.85rem; font-weight: 700;
+      text-transform: uppercase;
+    }
+    .cavatar.sm { flex-basis: 26px; width: 26px; height: 26px; font-size: 0.7rem; }
+    .cmain { min-width: 0; flex: 1 1 auto; }
+    .chead {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      font-size: 0.78rem; color: var(--muted);
+    }
+    .chead a { color: var(--text); font-weight: 700; }
+    .chead .cdel {
+      margin-left: auto; border: 0; background: transparent;
+      color: var(--muted); font: inherit; font-size: 0.72rem;
+      cursor: pointer; padding: 2px 4px;
+    }
+    .chead .cdel:hover { color: #ff8b7a; }
+    .cbody {
+      margin: 3px 0 0; font-size: 0.92rem; line-height: 1.4;
+      white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+    .cacts { padding-left: 44px; margin-top: 2px; }
+    .cacts button {
+      border: 0; background: transparent; color: var(--muted);
+      font: inherit; font-size: 0.78rem; font-weight: 600;
+      cursor: pointer; padding: 2px 0;
+    }
+    .cacts button:hover { color: var(--orange); }
+    .creplies {
+      margin: 10px 0 0 44px; padding-left: 12px;
+      border-left: 2px solid var(--line);
+      display: grid; gap: 10px;
+    }
+    .morereplies {
+      border: 0; background: transparent; color: var(--orange);
+      font: inherit; font-size: 0.8rem; font-weight: 700;
+      cursor: pointer; padding: 2px 0; margin: 8px 0 0 44px;
+    }
+
+    /* The write box, fixed at the bottom of the sheet */
+    .cwritebox { border-top: 1px solid var(--line); padding: 10px 14px 14px; }
+    .creplyto { margin: 0 0 8px; font-size: 0.78rem; color: var(--orange); }
+    .creplyto .cx {
+      border: 0; background: transparent; color: var(--muted);
+      font: inherit; cursor: pointer; padding: 0 4px;
+    }
+    .cinput { display: flex; gap: 8px; }
+    .cinput input {
+      flex: 1 1 auto; min-width: 0;
+      padding: 10px 14px; border-radius: 999px;
+      border: 1px solid var(--line); background: var(--card);
+      color: var(--text); font: inherit;
+    }
+    .cinput .btn { flex: 0 0 auto; padding: 10px 16px; }
+
+    /* The orange "Log in" link inside a popup */
+    .cbox .morelink, .reportbox .morelink { color: var(--orange); font-weight: 600; }
+
+    /* Some pieces inside the report popup use display:grid or inline-block,
        so the hidden attribute needs a little help */
     .reportbox [hidden] { display: none !important; }
 
@@ -206,22 +284,23 @@
     </div>
   </dialog>
 
-  <!-- Comments popup: opens from the Comments button on any card -->
-  <dialog id="cbox" class="reportbox">
-    <h2>Comments</h2>
-    <p id="cfor" class="note small"></p>
+  <!-- Comments sheet: opens from the Comments button on any card -->
+  <dialog id="cbox" class="cbox">
+    <div class="cheadbar">
+      <h2>Comments <span id="ccount" class="ccount"></span></h2>
+      <button id="cclose" class="cclose" type="button" aria-label="Close">&#10005;</button>
+    </div>
+    <p id="cfor" class="note small cfor"></p>
     <div id="clist" class="clist"></div>
-    <div class="form">
-      <label id="cwrite">Write a comment (max 300 characters)
-        <textarea id="cbody" rows="2" maxlength="300"
-          placeholder="Say something nice"></textarea>
-      </label>
+    <div class="cwritebox">
+      <p id="creplyto" class="creplyto" hidden></p>
       <p id="clogin" class="note" hidden></p>
-      <p id="cmsg" class="note" role="status"></p>
-      <div class="dlgrow">
-        <button id="cclose" class="btn grey" type="button">Close</button>
+      <div id="cinput" class="cinput">
+        <input id="cbody" type="text" maxlength="300" placeholder="Add a comment..."
+          autocomplete="off" aria-label="Write a comment">
         <button id="csend" class="btn" type="button">Send</button>
       </div>
+      <p id="cmsg" class="note" role="status"></p>
     </div>
   </dialog>
 
@@ -266,7 +345,10 @@
     // Comments: how many each post has, and the button on each card
     const counts = new Map();   // meme id -> number of comments
     const cmtBtns = new Map();  // meme id -> the Comments button
-    let cmtMeme = null;         // the post whose popup is open
+    let cmtMeme = null;         // the post whose sheet is open
+    let replyTo = null;         // the comment being answered
+    let tree = { tops: [], kids: {}, total: 0 }; // comments already loaded
+    const expanded = new Set(); // comment ids whose replies are open
 
     // ---- Admin edit: fix the type, series, title, description or tags ----
 
@@ -514,8 +596,19 @@
       if (b) b.textContent = "\uD83D\uDCAC " + (counts.get(m.id) || 0);
     }
 
-    // One comment in the list
-    function commentRow(c) {
+    // Count the comments of one post again (main comments + replies)
+    async function recount(memeId) {
+      const res = await sb.from("comments")
+        .select("id", { count: "exact", head: true })
+        .eq("meme_id", memeId);
+      if (res.error) return;
+      counts.set(memeId, res.count || 0);
+      const m = rows.find(function (x) { return x.id === memeId; });
+      if (m) refreshCommentBadge(m);
+    }
+
+    // Name and time line of one comment
+    function commentHead(c) {
       const who = people.get(c.user_id);
       const head = el("div", { className: "chead" });
 
@@ -536,31 +629,98 @@
         head.append(del);
       }
 
-      return el("div", { className: "citem" }, [
-        head,
-        el("p", { textContent: c.body })
+      return head;
+    }
+
+    // Avatar + name + text: used for main comments and for replies
+    function commentBody(c, small) {
+      const who = people.get(c.user_id);
+      const letter = (who ? who.username : "?").slice(0, 1);
+      return el("div", { className: "crow" }, [
+        el("span", { className: "cavatar" + (small ? " sm" : ""), textContent: letter }),
+        el("div", { className: "cmain" }, [
+          commentHead(c),
+          el("p", { className: "cbody", textContent: c.body })
+        ])
       ]);
+    }
+
+    // One main comment, with its replies under it
+    function commentRow(c) {
+      const replies = tree.kids[c.id] || [];
+      const wrap = el("div", { className: "citem" }, [commentBody(c, false)]);
+
+      // Reply (logged in only, and only on a main comment: one level like YouTube)
+      if (user) {
+        const rep = el("button", { type: "button", textContent: "Reply" });
+        rep.onclick = function () { startReply(c); };
+        wrap.append(el("div", { className: "cacts" }, [rep]));
+      }
+
+      if (replies.length) {
+        const open = expanded.has(c.id) || replies.length <= 2;
+        const box = el("div", { className: "creplies" });
+        (open ? replies : replies.slice(0, 2)).forEach(function (r) {
+          box.append(el("div", { className: "citem reply" }, [commentBody(r, true)]));
+        });
+        wrap.append(box);
+
+        // More than two replies: a small "View N replies" line
+        if (replies.length > 2) {
+          const more = el("button", { type: "button", className: "morereplies" });
+          more.textContent = open ? "Hide replies" : "View " + replies.length + " replies";
+          more.onclick = function () {
+            if (open) expanded.delete(c.id);
+            else expanded.add(c.id);
+            renderTree();
+          };
+          wrap.append(more);
+        }
+      }
+
+      return wrap;
+    }
+
+    // Draw the comments already loaded (also used after "View replies")
+    function renderTree() {
+      const list = document.getElementById("clist");
+      const keep = list.scrollTop;
+
+      document.getElementById("ccount").textContent =
+        tree.total ? "(" + tree.total + ")" : "";
+
+      if (!tree.tops.length) {
+        list.replaceChildren(el("p", {
+          className: "cnone",
+          textContent: "No comments yet. Be the first!"
+        }));
+        return;
+      }
+
+      list.replaceChildren.apply(list, tree.tops.map(commentRow));
+      list.scrollTop = keep;
     }
 
     // Read the comments of one post and draw them
     async function loadComments(memeId) {
-      const list = document.getElementById("clist");
       const res = await sb.from("comments")
-        .select("id,user_id,body,created_at")
+        .select("id,user_id,body,parent_id,created_at")
         .eq("meme_id", memeId)
         .order("created_at", { ascending: true })
-        .limit(100);
+        .limit(300);
 
       if (res.error) {
-        list.replaceChildren(el("p", { className: "none", textContent: "Could not load the comments." }));
+        document.getElementById("clist").replaceChildren(el("p", {
+          className: "cnone", textContent: "Could not load the comments."
+        }));
         return;
       }
 
-      const rowsC = res.data || [];
+      const all = res.data || [];
 
       // Names for the people who wrote (the uploaders are already loaded)
       const ids = [];
-      rowsC.forEach(function (c) {
+      all.forEach(function (c) {
         if (ids.indexOf(c.user_id) === -1) ids.push(c.user_id);
       });
       if (ids.length) {
@@ -568,30 +728,39 @@
         if (!pr.error) (pr.data || []).forEach(function (p) { people.set(p.id, p); });
       }
 
-      if (!rowsC.length) {
-        list.replaceChildren(el("p", {
-          className: "none",
-          textContent: "No comments yet. Be the first!"
-        }));
-        return;
-      }
-      list.replaceChildren.apply(list, rowsC.map(commentRow));
+      // Replies grouped under their main comment
+      const kids = {};
+      all.forEach(function (c) {
+        if (!c.parent_id) return;
+        if (!kids[c.parent_id]) kids[c.parent_id] = [];
+        kids[c.parent_id].push(c);
+      });
+
+      tree = {
+        // newest main comment first; replies stay oldest first
+        tops: all.filter(function (c) { return !c.parent_id; }).reverse(),
+        kids: kids,
+        total: all.length
+      };
+
+      renderTree();
     }
 
-    // Open the popup for one post
+    // Open the sheet for one post
     async function openComments(m) {
       cmtMeme = m;
+      cancelReply();
+      expanded.clear();
       const msg = document.getElementById("cmsg");
-      const body = document.getElementById("cbody");
       msg.textContent = "";
-      body.value = "";
+      document.getElementById("cbody").value = "";
       document.getElementById("cfor").textContent =
-        (m.title || (m.post_type === "fanart" ? "Fanart" : "Meme")) + " \u00B7 " + (animeName || "");
+        (m.title || (m.post_type === "fanart" ? "Fanart" : "Meme")) +
+        " \u00B7 " + (animeName || "");
 
       // A guest can read, but must log in before writing
       const guest = !user;
-      document.getElementById("cwrite").hidden = guest;
-      document.getElementById("csend").hidden = guest;
+      document.getElementById("cinput").hidden = guest;
       const login = document.getElementById("clogin");
       login.hidden = !guest;
       if (guest) {
@@ -606,10 +775,33 @@
       }
 
       document.getElementById("clist").replaceChildren(el("p", {
-        className: "none", textContent: "Loading..."
+        className: "cnone", textContent: "Loading..."
       }));
       document.getElementById("cbox").showModal();
       await loadComments(m.id);
+    }
+
+    // Reply mode: the "Replying to @name" line above the input
+    function startReply(c) {
+      replyTo = c;
+      const chip = document.getElementById("creplyto");
+      const who = people.get(c.user_id);
+      const x = el("button", { type: "button", className: "cx", textContent: "\u2715" });
+      x.setAttribute("aria-label", "Cancel reply");
+      x.onclick = cancelReply;
+      chip.replaceChildren(
+        document.createTextNode("Replying to @" + (who ? who.username : "someone") + " "),
+        x
+      );
+      chip.hidden = false;
+      document.getElementById("cbody").focus();
+    }
+
+    function cancelReply() {
+      replyTo = null;
+      const chip = document.getElementById("creplyto");
+      chip.hidden = true;
+      chip.replaceChildren();
     }
 
     // Delete one comment (your own, or any when you are the admin)
@@ -623,13 +815,12 @@
         return;
       }
       if (cmtMeme) {
-        counts.set(cmtMeme.id, Math.max(0, (counts.get(cmtMeme.id) || 1) - 1));
-        refreshCommentBadge(cmtMeme);
+        await recount(cmtMeme.id);
         await loadComments(cmtMeme.id);
       }
     }
 
-    // Send the text in the box
+    // Send the text in the box (a comment, or a reply when "Replying to" is on)
     document.getElementById("csend").onclick = async function () {
       if (!user || !cmtMeme) return;
       const msg = document.getElementById("cmsg");
@@ -642,11 +833,11 @@
       const btn = this;
       btn.disabled = true;
       msg.textContent = "Sending...";
-      const res = await sb.from("comments").insert({
-        meme_id: cmtMeme.id,
-        user_id: user.id,
-        body: text
-      });
+
+      const row = { meme_id: cmtMeme.id, user_id: user.id, body: text };
+      if (replyTo) row.parent_id = replyTo.id;
+
+      const res = await sb.from("comments").insert(row);
       btn.disabled = false;
 
       if (res.error) {
@@ -656,16 +847,26 @@
         return;
       }
 
+      if (replyTo) expanded.add(replyTo.id); // open the replies, so the new one is visible
       box.value = "";
+      cancelReply();
       msg.textContent = "";
-      counts.set(cmtMeme.id, (counts.get(cmtMeme.id) || 0) + 1);
-      refreshCommentBadge(cmtMeme);
+      await recount(cmtMeme.id);
       await loadComments(cmtMeme.id);
     };
+
+    // Enter key sends too
+    document.getElementById("cbody").addEventListener("keydown", function (e) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        document.getElementById("csend").click();
+      }
+    });
 
     document.getElementById("cclose").onclick = function () {
       document.getElementById("cbox").close();
       cmtMeme = null;
+      cancelReply();
     };
 
     // Build one meme card
@@ -884,4 +1085,4 @@
     }
   </script>
 </body>
-            </html>
+</html>
