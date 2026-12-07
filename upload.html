@@ -70,6 +70,14 @@
     }
     .pitem:last-child { border-bottom: 0; }
     .pitem.on { color: var(--orange); font-weight: 700; }
+
+    /* Warnings from the picture auto-check */
+    .warnbox {
+      margin: 0 0 14px; padding: 12px 14px; border-radius: 10px;
+      border: 1px solid #7a2f25; background: rgba(255, 122, 26, 0.10);
+      color: #ffb3a7; font-size: 0.9rem; line-height: 1.45;
+    }
+    .warnbox b { display: block; margin-bottom: 4px; color: #ff8b7a; }
   </style>
 </head>
 <body>
@@ -80,6 +88,12 @@
 
   <main class="narrow">
     <h1>Upload</h1>
+
+    <!-- Shown when the auto-check flagged too many uploads in 24 hours -->
+    <div id="blocked" class="warnbox" hidden></div>
+    <!-- Shown when there are 1 or 2 flags: a warning before the pause -->
+    <p id="strikes" class="warnbox" hidden></p>
+
     <form id="form" class="form">
       <div class="field">
         <span class="fieldlabel">What are you uploading?</span>
@@ -123,6 +137,7 @@
       <div id="bar" class="bar" hidden><div id="fill"></div></div>
       <button id="go" class="btn" type="submit">Upload</button>
       <p id="msg" class="note" role="status"></p>
+      <div id="warnings"></div>
     </form>
   </main>
 
@@ -154,6 +169,147 @@
     let animes = [];   // every series, sorted
     let chosen = null; // { id, title, kind }
     let postType = "meme"; // "meme" or "fanart"
+
+    // ---- Picture auto-check (NSFWJS) --------------------------------------
+    // Free and open source, no key, no server: it runs on this phone.
+    // It is only a helper. A flagged picture is never deleted, it is marked
+    // "possible NSFW" and stays hidden in the admin panel until the admin looks.
+    const CDN = "https://cdn.jsdelivr.net/npm/nsfwjs@4.4.0/dist/";
+    const CHECK_SCRIPTS = [
+      CDN + "models/mobilenet_v2/model.min.js",
+      CDN + "models/mobilenet_v2/group1-shard1of1.min.js",
+      CDN + "browser/nsfwjs.min.js"
+    ];
+
+    let modelPromise = null; // the model is loaded once and then reused
+
+    // Load one script file and wait for it
+    function loadScript(src) {
+      return new Promise(function (ok, no) {
+        const s = document.createElement("script");
+        s.src = src;
+        s.onload = function () { ok(); };
+        s.onerror = function () { no(new Error("Could not load the checker")); };
+        document.head.append(s);
+      });
+    }
+
+    // The checker files are big, so they load only when a picture needs checking
+    function getModel() {
+      if (!modelPromise) {
+        modelPromise = (async function () {
+          for (let i = 0; i < CHECK_SCRIPTS.length; i++) {
+            await loadScript(CHECK_SCRIPTS[i]);
+          }
+          return await window.nsfwjs.load();
+        })();
+      }
+      return modelPromise;
+    }
+
+    // Draw the picture small (max 480px) so the phone stays fast
+    function toCanvas(file) {
+      return new Promise(function (ok, no) {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = function () {
+          const max = 480;
+          const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+          const c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+          c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(url);
+          ok(c);
+        };
+        img.onerror = function () {
+          URL.revokeObjectURL(url);
+          no(new Error("Could not read the picture"));
+        };
+        img.src = url;
+      });
+    }
+
+    // Turn the five scores into a yes/no decision.
+    // Drawing and Neutral are fine. Porn + Hentai together above 55% is a flag,
+    // and so is Sexy above 85%. Anything under that stays untouched.
+    function decide(preds) {
+      const s = {};
+      preds.forEach(function (p) { s[p.className] = p.probability; });
+
+      const adult = (s.Porn || 0) + (s.Hentai || 0);
+      const sexy = s.Sexy || 0;
+      const worst = Math.max(adult, sexy);
+      const pct = Math.round(worst * 100);
+      const label = adult >= sexy ? "adult" : "suggestive";
+
+      return {
+        flagged: adult >= 0.55 || sexy >= 0.85,
+        score: Math.round(worst * 100) / 100,
+        note: "Auto-check: " + pct + "% " + label + "."
+      };
+    }
+
+    // Check one picture file
+    async function checkPicture(file) {
+      const model = await getModel();
+      const canvas = await toCanvas(file);
+      return decide(await model.classify(canvas, 5));
+    }
+
+    // ---- Soft break after too many flags --------------------------------
+    const LIMIT = 3;                       // flags allowed in one day
+    const DAY = 24 * 60 * 60 * 1000;
+
+    // "in 5 hours 12 minutes"
+    function timeLeft(iso) {
+      const mins = Math.max(1, Math.round((new Date(iso).getTime() + DAY - Date.now()) / 60000));
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      if (!h) return m + " minutes";
+      return h + " hours" + (m ? " " + m + " minutes" : "");
+    }
+
+    // Look at this user's flags in the last 24 hours and update the page
+    async function refreshStrikes(user) {
+      const since = new Date(Date.now() - DAY).toISOString();
+      const res = await sb.from("memes").select("created_at")
+        .eq("uploader_id", user.id)
+        .eq("nsfw_flag", true)
+        .gte("created_at", since)
+        .order("created_at", { ascending: true });
+
+      const rows = res.error ? [] : (res.data || []);
+      const blocked = $("blocked");
+      const strikes = $("strikes");
+
+      if (rows.length >= LIMIT) {
+        blocked.replaceChildren(
+          el("b", { textContent: "Uploading is paused for you" }),
+          el("div", {
+            textContent: "The auto-check flagged " + LIMIT + " of your uploads in the last " +
+              "24 hours, so you can upload again in " + timeLeft(rows[0].created_at) + ". " +
+              "Nothing was deleted: those posts are waiting for the admin. " +
+              "If you think this is a mistake, use the Contact page."
+          })
+        );
+        blocked.hidden = false;
+        strikes.hidden = true;
+        $("form").hidden = true;
+        return;
+      }
+
+      blocked.hidden = true;
+      $("form").hidden = false;
+
+      if (rows.length) {
+        strikes.textContent = "Warning: " + rows.length + " of your uploads in the last 24 hours " +
+          "were flagged by the auto-check. At " + LIMIT + " the upload button pauses for a day.";
+        strikes.hidden = false;
+      } else {
+        strikes.hidden = true;
+      }
+    }
 
     // Switch between Meme and Fanart
     function setType(t) {
@@ -247,6 +403,7 @@
         return ka - kb || a.title.localeCompare(b.title);
       });
       buildPicker();
+      await refreshStrikes(user);
 
       // Show how many files are chosen
       $("file").addEventListener("change", function () {
@@ -258,6 +415,8 @@
 
       $("form").onsubmit = async function (e) {
         e.preventDefault();
+        $("warnings").replaceChildren();
+
         const chosenFiles = Array.prototype.slice.call($("file").files, 0, MAX_FILES);
         if (!chosenFiles.length) { say("Please choose at least one image."); return; }
         if (!chosen) { say("Please choose a series from the list."); return; }
@@ -280,6 +439,22 @@
           .filter(Boolean).slice(0, 5);
 
         $("go").disabled = true;
+
+        // 1. Look at every picture before uploading anything
+        const checked = [];
+        for (let i = 0; i < good.length; i++) {
+          say("Checking picture " + (i + 1) + " of " + good.length +
+            "... (the first time takes a few seconds)");
+          let result = null;
+          try {
+            result = await checkPicture(good[i]);
+          } catch (err) {
+            result = null; // no checker today: the upload still works
+          }
+          checked.push(result);
+        }
+
+        // 2. Upload the files
         $("bar").hidden = false;
         $("fill").style.width = "0%";
 
@@ -287,6 +462,7 @@
         const failed = [];
         for (let i = 0; i < good.length; i++) {
           const f = good[i];
+          const check = checked[i];
           say("Uploading " + (i + 1) + " of " + good.length + "...");
           $("fill").style.width = Math.round((i / good.length) * 100) + "%";
 
@@ -296,7 +472,10 @@
           if (up.error) { failed.push(f.name + ": " + up.error.message); continue; }
 
           const url = sb.storage.from("memes").getPublicUrl(path).data.publicUrl;
-          // New memes are always "pending" until the admin approves them
+
+          // New memes are always "pending" until the admin approves them.
+          // If the checker was unsure, the post is marked so the admin sees a
+          // hidden card with a warning instead of the picture.
           const ins = await sb.from("memes").insert({
             anime_id: chosen.id,
             file_url: url,
@@ -305,7 +484,10 @@
             description: desc,
             tags: tags,
             post_type: postType,
-            uploader_id: user.id
+            uploader_id: user.id,
+            nsfw_flag: Boolean(check && check.flagged),
+            nsfw_score: check ? check.score : null,
+            auto_note: check && check.flagged ? check.note : null
           });
           if (ins.error) { failed.push(f.name + ": " + ins.error.message); continue; }
           done++;
@@ -324,18 +506,33 @@
         if (failed.length) lines.push("Failed: " + failed.join(", "));
         say(lines.join(" "));
 
+        // 3. Tell the user if something was flagged
+        const flaggedNames = [];
+        checked.forEach(function (r, i) {
+          if (r && r.flagged) flaggedNames.push(good[i].name);
+        });
+
+        if (flaggedNames.length) {
+          $("warnings").append(el("div", { className: "warnbox" }, [
+            el("b", { textContent: "This upload may be NSFW" }),
+            el("div", {
+              textContent: "The auto-check flagged " + flaggedNames.length +
+                " picture(s). They were uploaded, but they are marked \"possible NSFW\" " +
+                "and stay hidden in the admin panel until the admin looks at them. " +
+                "If this happens " + LIMIT + " times in 24 hours, uploading pauses for a day."
+            })
+          ]));
+        }
+
         if (done) {
           $("form").reset();
           $("picked").textContent = "";
           $("bar").hidden = true;
           $("fill").style.width = "0%";
+          await refreshStrikes(user);
         }
       };
     }
   </script>
   </body>
-</html>
-
-
-
-
+  </html>
