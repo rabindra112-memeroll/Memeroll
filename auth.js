@@ -18,7 +18,7 @@ export async function isAdmin() {
 
 // Fills the top-right menu:
 // guests see Contact + Log in,
-// members see Admin + Upload + People + Profile + Contact + Log out
+// members see the bell + Admin + Upload + People + Profile + Contact + Log out
 export async function initNav() {
   const nav = document.getElementById("nav");
   if (!nav) return;
@@ -34,7 +34,16 @@ export async function initNav() {
     await sb.auth.signOut();
     location.reload();
   };
-  const links = [];
+
+  // The bell shows how many notifications you have not opened yet
+  const bell = el("a", {
+    href: "notifications.html",
+    className: "bell",
+    title: "Notifications",
+    "aria-label": "Notifications"
+  }, [el("span", { textContent: "\uD83D\uDD14" })]);
+
+  const links = [bell];
   if (await isAdmin()) {
     links.push(el("a", { href: "admin.html", textContent: "Admin" }));
   }
@@ -46,4 +55,22 @@ export async function initNav() {
   links.push(contact);
   links.push(out);
   nav.replaceChildren.apply(nav, links);
+
+  // Small number on the bell. If this fails, the bell still works.
+  try {
+    const res = await sb
+      .from("notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .eq("is_read", false);
+    const count = res.count || 0;
+    if (count > 0) {
+      bell.append(el("span", {
+        className: "count",
+        textContent: count > 99 ? "99+" : String(count)
+      }));
+    }
+  } catch (e) {
+    // no number, no problem
+  }
       }
