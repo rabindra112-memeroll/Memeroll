@@ -59,6 +59,17 @@
     }
     .meme .foot .edit:hover { color: var(--text); }
 
+    /* Admin-only second row: Edit + Delete (keeps the small footer readable) */
+    .meme .adminrow { display: flex; border-top: 1px solid var(--line); }
+    .meme .adminrow button {
+      flex: 1 1 0; padding: 8px 6px; border: 0; background: transparent;
+      font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer;
+    }
+    .meme .adminrow .edit { color: var(--orange); border-right: 1px solid var(--line); }
+    .meme .adminrow .edit:hover { color: var(--text); }
+    .meme .adminrow .del { color: #ff8b7a; }
+    .meme .adminrow .del:hover { color: var(--text); }
+
     /* Comments button in the card footer */
     .meme .foot .cmt {
       flex: 0 0 auto; padding: 8px 10px;
@@ -576,6 +587,40 @@
       }
     }
 
+    // Admin only: delete a post and its picture
+    async function removeMeme(m) {
+      if (!confirm("Delete this post for ever? The picture is removed too.")) return;
+
+      // Remove the file from storage first
+      try {
+        const clean = (m.file_url || "").split("?")[0];
+        const marker = "/memes/";
+        const i = clean.indexOf(marker);
+        if (i !== -1) {
+          const rm = await sb.storage.from("memes").remove([clean.slice(i + marker.length)]);
+          if (rm.error) {
+            alert("Could not delete the file: " + rm.error.message);
+            return;
+          }
+        }
+      } catch (e) {
+        alert("Could not delete the file. Please try again.");
+        return;
+      }
+
+      const res = await sb.from("memes").delete().eq("id", m.id);
+      if (res.error) {
+        alert("Could not delete the post: " + res.error.message);
+        return;
+      }
+
+      rows = rows.filter(function (x) { return x.id !== m.id; });
+      counts.delete(m.id);
+      cmtBtns.delete(m.id);
+      myLikes.delete(m.id);
+      update();
+    }
+
     // ---- Comments ---------------------------------------------------------
 
     // "just now", "5 mins ago", "2 hours ago", "3 days ago"
@@ -942,15 +987,19 @@
       cmt.onclick = function () { openComments(m); };
       cmtBtns.set(m.id, cmt);
 
-      // Report and Comments are for everyone; Edit appears only for the admin
+      // Report and Comments are for everyone
       const foot = el("div", { className: "foot" }, [cmt, rep]);
+      parts.push(el("div", { className: "acts" }, [down, share, like]), label, foot);
+
+      // The admin gets a second row: Edit and Delete
       if (admin) {
         const edit = el("button", { type: "button", className: "edit", textContent: "Edit" });
         edit.onclick = function () { openEdit(m); };
-        foot.append(edit);
+        const del = el("button", { type: "button", className: "del", textContent: "Delete" });
+        del.onclick = function () { removeMeme(m); };
+        parts.push(el("div", { className: "adminrow" }, [edit, del]));
       }
 
-      parts.push(el("div", { className: "acts" }, [down, share, like]), label, foot);
       return el("div", { className: "meme" }, parts);
     }
 
