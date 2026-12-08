@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="style.css">
   <style>
     /* Profile header */
-    .phead { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }
+    .phead { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; position: relative; padding-right: 76px; }
     .avatar {
       width: 86px; height: 86px; border-radius: 50%; flex: 0 0 86px;
       object-fit: cover; background: var(--card); border: 1px solid var(--line);
@@ -18,6 +18,19 @@
     }
     .phead h1 { margin: 0 0 2px; font-size: 1.25rem; line-height: 1.2; }
     .handle { color: var(--muted); }
+    .rolebadge {
+      display: inline-block; margin-left: 8px; padding: 1px 7px;
+      border-radius: 999px; background: rgba(255, 122, 26, 0.16);
+      color: var(--orange); font-size: 0.66rem; font-weight: 800;
+      letter-spacing: 0.05em; vertical-align: middle;
+    }
+    .manage {
+      position: absolute; top: 0; right: 0;
+      border: 1px solid var(--line); background: var(--card); color: var(--text);
+      font: inherit; font-size: 0.78rem; font-weight: 700;
+      padding: 6px 10px; border-radius: 8px; cursor: pointer;
+    }
+    .manage:hover { border-color: var(--orange); color: var(--orange); }
     .bio { margin: 4px 0 14px; white-space: pre-wrap; }
 
     /* Posts / followers / following (followers and following are links) */
@@ -83,6 +96,7 @@
     .pbox .dlgrow .btn { flex: 1; }
     .pbox .note { margin: 0; font-size: 0.88rem; }
     .pbox .note.bad { color: #ff8b7a; }
+    .pbox .btn.red { background: #b3261e; color: #fff; }
   </style>
 </head>
 <body>
@@ -160,15 +174,51 @@
     </div>
   </dialog>
 
+  <!-- Staff tools: suspend, ban, unban or make a moderator -->
+  <dialog id="mbox" class="pbox">
+    <h2>Manage account</h2>
+    <p id="mwho" class="note"></p>
+    <p id="mstatus" class="note"></p>
+    <div class="form">
+      <label>Time (for a suspension)
+        <select id="mtime">
+          <option value="1">1 hour</option>
+          <option value="6">6 hours</option>
+          <option value="24" selected>24 hours</option>
+          <option value="72">3 days</option>
+          <option value="168">7 days</option>
+          <option value="720">30 days</option>
+        </select>
+      </label>
+      <label>Reason (only staff can see this)
+        <input id="mreason" type="text" maxlength="300" placeholder="e.g. spam comments">
+      </label>
+      <p id="mmsg" class="note" role="status"></p>
+      <div class="dlgrow">
+        <button id="munblock" class="btn grey" type="button" hidden>Remove block</button>
+        <button id="msuspend" class="btn" type="button">Suspend</button>
+      </div>
+      <div class="dlgrow">
+        <button id="mban" class="btn red" type="button" hidden>Ban for ever</button>
+        <button id="mmod" class="btn grey" type="button" hidden>Make moderator</button>
+      </div>
+      <div class="dlgrow">
+        <button id="mclose" class="btn grey" type="button">Close</button>
+      </div>
+    </div>
+  </dialog>
+
   <script src="app.js"></script>
   <script type="module">
-    import { sb, getUser, initNav } from "./auth.js";
+    import { sb, getUser, isAdmin, isMod, initNav } from "./auth.js";
     initNav();
 
     const $ = function (id) { return document.getElementById(id); };
     const note = $("note");
     let handle = (new URLSearchParams(location.search).get("u") || "").trim().toLowerCase();
     const user = await getUser();
+    const myAdmin = user ? await isAdmin() : false; // full admin tools
+    const myMod = user ? await isMod(user.id) : false; // limited staff tools
 
     // Image rules for the profile picture
     const EXT = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
@@ -178,6 +228,8 @@
     let allTitles = [];     // every series, for the Series select
     let editing = null;     // the post inside the edit popup
     let isMine = false;     // true when you are looking at your own profile
+    let targetIsMod = false; // is the profile on this page a moderator?
+    let manageTarget = null; // the profile inside the Manage popup
 
     // Kind names used in the Series select inside the edit popup
     const GROUPS = { anime: "Anime", donghua: "Donghua", manhwa: "Manhwa", manhua: "Manhua" };
@@ -546,6 +598,12 @@
 
       isMine = Boolean(user && user.id === p.id);
 
+      // Is this account a moderator? (the table is readable by everyone)
+      const modRow = await sb.from("moderators").select("user_id")
+        .eq("user_id", p.id).maybeSingle();
+      const targetMod = !modRow.error && Boolean(modRow.data);
+      targetIsMod = targetMod;
+
       // Other people only see approved posts
       const memes = isMine ? { data: [] } : await sb.from("memes")
         .select("id,anime_id,file_url,file_type,title,like_count,download_count,created_at")
@@ -570,14 +628,28 @@
         ? el("img", { className: "avatar", src: p.avatar_url, alt: p.display_name || p.username })
         : el("div", { className: "avatar", textContent: (p.display_name || p.username || "?").slice(0, 1) });
 
+      const handleLine = el("div", { className: "handle", textContent: "@" + p.username });
+      if (user && user.id === p.id && myAdmin) {
+        handleLine.append(el("span", { className: "rolebadge", textContent: "ADMIN" }));
+      } else if (targetMod) {
+        handleLine.append(el("span", { className: "rolebadge", textContent: "MOD" }));
+      }
+
       const head = $("head");
       head.replaceChildren(
         avatar,
         el("div", {}, [
           el("h1", { textContent: p.display_name || p.username }),
-          el("div", { className: "handle", textContent: "@" + p.username })
+          handleLine
         ])
       );
+
+      // Staff see a small Manage button on other people's profiles
+      if (user && !isMine && (myAdmin || myMod)) {
+        const manage = el("button", { type: "button", className: "manage", textContent: "Manage" });
+        manage.onclick = function () { openManage(p); };
+        head.append(manage);
+      }
       head.hidden = false;
 
       // Followers and Following open the people list
@@ -665,6 +737,102 @@
       note.hidden = true;
     }
 
+    // ---- Staff tools on a profile -------------------------------------------
+
+    async function openManage(p) {
+      manageTarget = p;
+      $("mwho").textContent = "Manage @" + p.username;
+      $("mreason").value = "";
+      $("mmsg").textContent = "";
+      $("mban").hidden = !myAdmin;
+      $("mmod").hidden = !myAdmin;
+      $("mmod").textContent = targetIsMod ? "Remove moderator" : "Make moderator";
+
+      const b = await sb.from("banned_users")
+        .select("kind,expires_at,reason").eq("user_id", p.id).maybeSingle();
+      const row = b.data;
+      if (b.error) {
+        $("mstatus").textContent = "Could not read the block status.";
+        $("munblock").hidden = true;
+      } else if (row) {
+        const kind = row.kind === "suspend" ? "Suspended" : "Banned";
+        const until = row.expires_at
+          ? " until " + new Date(row.expires_at).toLocaleString()
+          : "";
+        $("mstatus").textContent = kind + until + " · " + (row.reason || "no reason");
+        $("munblock").hidden = false;
+      } else {
+        $("mstatus").textContent = "Not blocked.";
+        $("munblock").hidden = true;
+      }
+      $("mbox").showModal();
+    }
+
+    function finish(text) {
+      $("mmsg").textContent = text;
+      location.reload();
+    }
+
+    $("mclose").onclick = function () { $("mbox").close(); };
+
+    $("msuspend").onclick = async function () {
+      if (!manageTarget) return;
+      const hours = Number($("mtime").value);
+      const label = $("mtime").selectedOptions[0].textContent;
+      const reason = $("mreason").value.trim();
+      if (!confirm("Suspend @" + manageTarget.username + " for " + label + "?")) return;
+      this.disabled = true;
+      $("mmsg").textContent = "Saving...";
+      const res = await sb.rpc("staff_set_block", {
+        p_user: manageTarget.id, p_kind: "suspend",
+        p_hours: hours, p_reason: reason
+      });
+      this.disabled = false;
+      if (res.error) { $("mmsg").textContent = "Could not suspend: " + res.error.message; return; }
+      finish("Suspended.");
+    };
+
+    $("mban").onclick = async function () {
+      if (!manageTarget || !myAdmin) return;
+      const reason = $("mreason").value.trim();
+      if (!confirm("Ban @" + manageTarget.username + " for ever?")) return;
+      this.disabled = true;
+      $("mmsg").textContent = "Saving...";
+      const res = await sb.rpc("staff_set_block", {
+        p_user: manageTarget.id, p_kind: "ban",
+        p_hours: null, p_reason: reason
+      });
+      this.disabled = false;
+      if (res.error) { $("mmsg").textContent = "Could not ban: " + res.error.message; return; }
+      finish("Banned.");
+    };
+
+    $("munblock").onclick = async function () {
+      if (!manageTarget) return;
+      if (!confirm("Remove the block on @" + manageTarget.username + "?")) return;
+      this.disabled = true;
+      $("mmsg").textContent = "Saving...";
+      const res = await sb.rpc("staff_clear_block", { p_user: manageTarget.id });
+      this.disabled = false;
+      if (res.error) { $("mmsg").textContent = "Could not remove the block: " + res.error.message; return; }
+      finish("Block removed.");
+    };
+
+    $("mmod").onclick = async function () {
+      if (!manageTarget || !myAdmin) return;
+      const make = !targetIsMod;
+      const text = make
+        ? "Make @" + manageTarget.username + " a moderator?"
+        : "Remove @" + manageTarget.username + " as a moderator?";
+      if (!confirm(text)) return;
+      this.disabled = true;
+      $("mmsg").textContent = "Saving...";
+      const res = await sb.rpc("admin_set_mod", { p_user: manageTarget.id, p_make: make });
+      this.disabled = false;
+      if (res.error) { $("mmsg").textContent = "Could not change the role: " + res.error.message; return; }
+      finish(make ? "Now a moderator." : "No longer a moderator.");
+    };
+
     if (handle) {
       await loadProfile();
     } else {
@@ -672,4 +840,4 @@
     }
   </script>
 </body>
-        </html>
+</html>
