@@ -53,7 +53,7 @@
 
   <main class="notifs">
     <h1>Notifications</h1>
-    <p id="sub" class="note">Likes, comments and new followers.</p>
+    <p id="sub" class="note">Likes, comments, replies and new followers.</p>
 
     <p id="note" class="note">Loading...</p>
 
@@ -61,7 +61,7 @@
 
     <p id="empty" class="empty" hidden>
       No notifications yet.<br>
-      <span class="note">When someone likes your post, comments on it or follows you, it shows up here.</span>
+      <span class="note">When someone likes your post, comments on it, replies to you or follows you, it shows up here.</span>
     </p>
 
     <div id="morewrap" hidden>
@@ -89,6 +89,7 @@
     function actionText(kind) {
       if (kind === "like") return "liked your post";
       if (kind === "comment") return "commented on your post";
+      if (kind === "reply") return "replied to your comment";
       return "started following you";
     }
 
@@ -243,4 +244,4 @@
     }
   </script>
 </body>
-  </html>
+</html>
