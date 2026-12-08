@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mod panel - MemeRoll</title>
+  <!-- Ask search engines to keep this page out of results -->
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#16120f">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    h2 { font-size: 1.15rem; margin: 26px 0 10px; }
+    .mlist { display: grid; gap: 12px; }
+
+    .mcard {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 10px; overflow: hidden;
+    }
+    .mcard img, .mcard video {
+      display: block; width: 100%; max-height: 360px;
+      object-fit: contain; background: #000;
+    }
+    .minfo { display: grid; gap: 4px; padding: 10px 12px; font-size: 0.9rem; }
+    .mrow { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 12px; }
+    .mrow .btn { flex: 1 1 100px; text-align: center; }
+    .muted { color: var(--muted); }
+    .wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+    /* Safe mode: a picture stays hidden until you tap Show */
+    .safebox {
+      display: flex; gap: 10px; align-items: center;
+      margin: 0 0 6px; padding: 10px 12px; font-size: 0.92rem;
+      background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+      cursor: pointer;
+    }
+    .safebox input { width: 20px; height: 20px; accent-color: var(--orange); flex: 0 0 20px; }
+    .shield {
+      display: grid; place-items: center; gap: 10px; text-align: center;
+      padding: 24px 14px; min-height: 160px;
+      background: #0d0b09; color: var(--muted);
+      border-bottom: 1px solid var(--line);
+    }
+    .shield b { color: var(--text); font-size: 0.95rem; }
+    .shield b.warn { color: #ff8b7a; }
+    .shield span { font-size: 0.82rem; max-width: 34ch; }
+    .shield .btn { min-width: 150px; }
+
+    /* Comments and action rows */
+    .ccard { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+    .chead { display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.8rem; color: var(--muted); }
+    .chead a { color: var(--text); font-weight: 700; }
+    .cbody { margin: 4px 0 0; font-size: 0.92rem; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .cpost { margin: 6px 0 0; font-size: 0.78rem; }
+    .cpost a { color: var(--orange); font-weight: 600; }
+    .cdel {
+      margin-left: auto; border: 0; background: transparent;
+      color: #ff8b7a; font: inherit; font-size: 0.78rem;
+      font-weight: 700; cursor: pointer; padding: 2px 0;
+    }
+    .ccard .delrow { display: flex; margin-top: 6px; }
+
+    .acard {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px;
+      font-size: 0.88rem;
+    }
+    .acard b { color: var(--text); }
+    .acard .muted { font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="index.html">MemeRoll</a>
+    <nav id="nav" class="nav"></nav>
+  </header>
+
+  <main>
+    <p id="note" class="note">Checking your account...</p>
+
+    <div id="panel" hidden>
+      <h1>Mod panel</h1>
+      <p class="note">
+        You can approve or reject pending uploads, delete comments and suspend accounts.
+        You cannot ban accounts, delete posts or edit posts.
+      </p>
+
+      <label class="safebox">
+        <input id="safemode" type="checkbox">
+        <span><strong>Safe mode:</strong> keep pictures hidden until I tap Show</span>
+      </label>
+
+      <h2>Pending uploads</h2>
+      <p id="pendnote" class="note"></p>
+      <div id="pending" class="mlist"></div>
+
+      <h2>Recent comments</h2>
+      <p class="note">Delete a comment only when it breaks the rules.</p>
+      <div id="comments" class="mlist"></div>
+
+      <h2>My recent actions</h2>
+      <div id="actions" class="mlist"></div>
+    </div>
+  </main>
+
+  <script src="app.js"></script>
+  <script type="module">
+    import { sb, getUser, isAdmin, isMod, initNav } from "./auth.js";
+    initNav();
+
+    const $ = function (id) { return document.getElementById(id); };
+    const note = $("note");
+
+    const titles = {};              // anime id -> title
+    const memesById = {};           // meme id -> { title, anime_id }
+    const people = new Map();       // user id -> { username, display_name }
+    let pendingRows = [];           // posts waiting for a decision
+    let user = null;
+    let admin = false;
+
+    // Safe mode is ON by default: pictures stay hidden until you ask for one.
+    let safeMode = localStorage.getItem("memeroll_safe") !== "off";
+    const shownIds = new Set();
+
+    function ago(iso) {
+      const secs = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+      if (secs < 60) return "just now";
+      const mins = Math.round(secs / 60);
+      if (mins < 60) return mins + (mins === 1 ? " min ago" : " mins ago");
+      const hours = Math.round(mins / 60);
+      if (hours < 24) return hours + (hours === 1 ? " hour ago" : " hours ago");
+      const days = Math.round(hours / 24);
+      return days + (days === 1 ? " day ago" : " days ago");
+    }
+
+    function who(id) {
+      const p = people.get(id);
+      return p ? "@" + p.username : "unknown user";
+    }
+
+    // Load names for a list of user ids and keep them in the map
+    async function loadPeople(ids) {
+      const need = [];
+      ids.forEach(function (id) {
+        if (id && !people.has(id) && need.indexOf(id) === -1) need.push(id);
+      });
+      if (!need.length) return;
+      const res = await sb.from("profiles").select("id,username,display_name").in("id", need);
+      if (!res.error) {
+        (res.data || []).forEach(function (p) { people.set(p.id, p); });
+      }
+    }
+
+    // Load post titles for a list of meme ids
+    async function loadMemes(ids) {
+      const need = [];
+      ids.forEach(function (id) {
+        if (id && !memesById[id] && need.indexOf(id) === -1) need.push(id);
+      });
+      if (!need.length) return;
+      const res = await sb.from("memes").select("id,title,anime_id").in("id", need);
+      if (!res.error) {
+        (res.data || []).forEach(function (m) { memesById[m.id] = m; });
+      }
+    }
+
+    // Image or video preview for one pending post, behind the shield
+    function mediaNode(m) {
+      const flagged = Boolean(m.nsfw_flag);
+      const hidden = flagged
+        ? !shownIds.has("nsfw" + m.id)
+        : (safeMode && !shownIds.has("safe" + m.id));
+
+      if (!hidden) {
+        return el("div", {}, [
+          m.file_type === "video"
+            ? el("video", { src: m.file_url, controls: true, playsInline: true, preload: "metadata" })
+            : el("img", { src: m.file_url, alt: "Picture of this post", loading: "lazy" })
+        ]);
+      }
+
+      const box = el("div", { className: "shield" });
+      box.append(flagged
+        ? el("b", { className: "warn", textContent: "Possible NSFW - picture hidden" })
+        : el("b", { textContent: "Picture hidden" }));
+      box.append(el("span", {
+        textContent: flagged
+          ? (m.auto_note || "The auto-check was not sure about this upload.")
+          : "Safe mode is on. Tap Show picture to look at this one."
+      }));
+
+      const open = el("button", {
+        type: "button", className: "btn grey",
+        textContent: flagged ? "Show anyway" : "Show picture"
+      });
+      open.onclick = function () {
+        if (flagged && !confirm(
+          "This upload may be NSFW. Show the picture?\n" +
+          "Check that nobody can see your screen."
+        )) return;
+        shownIds.add(flagged ? "nsfw" + m.id : "safe" + m.id);
+        renderPending();
+      };
+      box.append(open);
+      return box;
+    }
+
+    function actionButton(text, cls, run) {
+      const b = el("button", { type: "button", className: cls, textContent: text });
+      b.onclick = async function () {
+        b.disabled = true;
+        try { await run(); } finally { b.disabled = false; }
+      };
+      return b;
+    }
+
+    // One pending post
+    function card(m) {
+      const info = el("div", { className: "minfo" }, [
+        el("strong", {
+          textContent: (m.post_type === "fanart" ? "Fanart" : "Meme") + " \u00B7 " +
+            (titles[m.anime_id] || "Anime #" + m.anime_id)
+        }),
+        el("span", { textContent: m.title || "(no title)" })
+      ]);
+      if (m.description) info.append(el("span", { className: "muted", textContent: m.description }));
+      info.append(el("span", {
+        className: "muted",
+        textContent: "By " + who(m.uploader_id) + " \u00B7 " + ago(m.created_at)
+      }));
+      info.append(el("span", {
+        className: "muted",
+        textContent: "Tags: " + (m.tags && m.tags.length ? m.tags.join(", ") : "none")
+      }));
+      if (m.nsfw_flag) {
+        info.append(el("span", {
+          className: "muted",
+          textContent: "Auto-check: " + (m.auto_note || "possible adult content")
+        }));
+      }
+
+      const row = el("div", { className: "mrow" }, [
+        actionButton("Approve", "btn", function () { return setStatus(m, "approved"); }),
+        actionButton("Reject", "btn grey", function () { return setStatus(m, "rejected"); })
+      ]);
+
+      return el("div", { className: "mcard" }, [mediaNode(m), info, row]);
+    }
+
+    function renderPending() {
+      $("pendnote").textContent = pendingRows.length
+        ? pendingRows.length + " post(s) waiting for your decision."
+        : "No pending posts right now.";
+      if (!pendingRows.length) {
+        $("pending").replaceChildren();
+        return;
+      }
+      $("pending").replaceChildren.apply($("pending"), pendingRows.map(card));
+    }
+
+    async function setStatus(m, status) {
+      let reason = null;
+      if (status === "rejected") {
+        const input = prompt(
+          "Why is this post rejected? The uploader will see this.\n" +
+          "Example: wrong series, low quality, not a meme",
+          m.reject_reason || ""
+        );
+        if (input === null) return;
+        reason = input.trim().slice(0, 200) || "Not suitable for MemeRoll";
+      } else if (m.nsfw_flag) {
+        if (!confirm("This post was flagged by the auto-check. Approve it anyway?")) return;
+      }
+
+      const res = await sb.rpc("staff_set_meme_status", {
+        p_meme: m.id,
+        p_status: status,
+        p_reason: reason
+      });
+      if (res.error) {
+        alert("Could not change the status: " + res.error.message);
+        return;
+      }
+      await loadAll();
+    }
+
+    async function removeComment(c) {
+      if (!confirm("Delete this comment for ever?")) return;
+      const res = await sb.from("comments").delete().eq("id", c.id);
+      if (res.error) {
+        alert("Could not delete the comment: " + res.error.message);
+        return;
+      }
+      await loadAll();
+    }
+
+    // Pending posts
+    async function loadPending() {
+      const res = await sb.from("memes").select("*")
+        .eq("status", "pending").order("created_at", { ascending: true });
+      if (res.error) {
+        $("pendnote").textContent = "Could not load pending posts: " + res.error.message;
+        return;
+      }
+      pendingRows = res.data || [];
+
+      // Post titles and uploader names
+      const animeRes = await sb.from("anime").select("id,title");
+      if (!animeRes.error) {
+        (animeRes.data || []).forEach(function (a) { titles[a.id] = a.title; });
+      }
+      await loadPeople(pendingRows.map(function (m) { return m.uploader_id; }));
+
+      renderPending();
+    }
+
+    // Recent comments with a Delete button
+    async function loadComments() {
+      const res = await sb.from("comments")
+        .select("id,meme_id,user_id,body,created_at")
+        .order("created_at", { ascending: false }).limit(40);
+      const box = $("comments");
+      if (res.error) {
+        box.replaceChildren(el("p", { className: "note", textContent: "Could not load comments: " + res.error.message }));
+        return;
+      }
+      const rows = res.data || [];
+      if (!rows.length) {
+        box.replaceChildren(el("p", { className: "note", textContent: "No comments yet." }));
+        return;
+      }
+
+      await loadPeople(rows.map(function (c) { return c.user_id; }));
+      await loadMemes(rows.map(function (c) { return c.meme_id; }));
+
+      box.replaceChildren.apply(box, rows.map(function (c) {
+        const m = memesById[c.meme_id];
+        const post = m
+          ? el("a", {
+              href: "anime.html?id=" + m.anime_id,
+              textContent: (m.title || "this post")
+            })
+          : document.createTextNode("a removed post");
+        const del = el("button", { type: "button", className: "cdel", textContent: "Delete" });
+        del.onclick = function () { removeComment(c); };
+
+        return el("div", { className: "ccard" }, [
+          el("div", { className: "chead" }, [
+            el("span", { textContent: who(c.user_id) + " \u00B7 " + ago(c.created_at) }),
+            del
+          ]),
+          el("p", { className: "cbody", textContent: c.body }),
+          el("p", { className: "cpost" }, [document.createTextNode("On "), post])
+        ]);
+      }));
+    }
+
+    // The actions this moderator did
+    async function loadActions() {
+      const res = await sb.from("moderation_actions").select("*")
+        .eq("actor_id", user.id).order("created_at", { ascending: false }).limit(30);
+      const box = $("actions");
+      if (res.error) {
+        box.replaceChildren(el("p", { className: "note", textContent: "Could not load actions: " + res.error.message }));
+        return;
+      }
+      const rows = res.data || [];
+      if (!rows.length) {
+        box.replaceChildren(el("p", { className: "note", textContent: "No actions yet." }));
+        return;
+      }
+
+      await loadPeople(rows.map(function (a) { return a.target_user; }));
+      await loadMemes(rows.map(function (a) { return a.meme_id; }));
+
+      const LABEL = {
+        comment_delete: "Deleted a comment",
+        suspend: "Suspended an account",
+        ban: "Banned an account",
+        unban: "Removed a ban",
+        unsuspend: "Removed a suspension",
+        approve: "Approved a post",
+        reject: "Rejected a post",
+        mod_add: "Made a moderator",
+        mod_remove: "Removed a moderator"
+      };
+
+      box.replaceChildren.apply(box, rows.map(function (a) {
+        const lines = [el("b", { textContent: LABEL[a.action] || a.action })];
+        if (a.target_user) lines.push(el("span", { className: "muted", textContent: "User: " + who(a.target_user) }));
+        if (a.meme_id && memesById[a.meme_id]) {
+          lines.push(el("span", { className: "muted", textContent: "Post: " + (memesById[a.meme_id].title || "Untitled") }));
+        }
+        if (a.details) lines.push(el("span", { className: "muted wrap", textContent: "Comment: " + a.details }));
+        if (a.reason) lines.push(el("span", { className: "muted", textContent: "Reason: " + a.reason }));
+        if (a.expires_at) {
+          lines.push(el("span", {
+            className: "muted",
+            textContent: "Until: " + new Date(a.expires_at).toLocaleString()
+          }));
+        }
+        lines.push(el("span", { className: "muted", textContent: ago(a.created_at) }));
+        return el("div", { className: "acard" }, lines);
+      }));
+    }
+
+    async function loadAll() {
+      await Promise.all([loadPending(), loadComments(), loadActions()]);
+    }
+
+    $("safemode").onchange = function () {
+      safeMode = this.checked;
+      localStorage.setItem("memeroll_safe", safeMode ? "on" : "off");
+      renderPending();
+    };
+
+    user = await getUser();
+    if (!user) {
+      location.replace("login.html?next=mod.html");
+    } else {
+      admin = await isAdmin();
+      const mod = await isMod(user.id);
+      if (!admin && !mod) {
+        note.textContent = "Moderators only.";
+      } else {
+        note.hidden = true;
+        $("panel").hidden = false;
+        $("safemode").checked = safeMode;
+        await loadAll();
+      }
+    }
+  </script>
+</body>
+</html>
