@@ -2,7 +2,9 @@
 
 Anime, donghua, manhwa and manhua memes + fanart — browse, download, like, comment and share.
 
-**Live site:** https://rabindra112-memeroll.github.io/Memeroll/
+**Live site:** https://memeroll.pages.dev
+
+**Mirror:** https://rabindra112-memeroll.github.io/Memeroll/
 
 ## Features
 
