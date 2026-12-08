@@ -81,6 +81,14 @@
     .cap .why { color: #ff8b7a; display: block; margin-top: 4px; }
     #saved { margin: 0 0 12px; }
 
+    /* Your own account status (ban / suspension) */
+    .blockbanner {
+      margin: 0 0 14px; padding: 11px 13px; border-radius: 10px;
+      background: rgba(255, 122, 26, 0.12);
+      border: 1px solid rgba(255, 122, 26, 0.45);
+      color: #ffb27a; font-size: 0.9rem; line-height: 1.4;
+    }
+
     /* My comments: hidden until the small button is tapped */
     .mycomments { margin: 0 0 20px; border-top: 1px solid var(--line); padding-top: 12px; }
     .mclist { display: grid; gap: 10px; }
@@ -135,6 +143,8 @@
   <main>
     <a class="back" href="index.html">All titles</a>
     <p id="note" class="note">Loading profile...</p>
+
+    <div id="blockbanner" class="blockbanner" hidden></div>
 
     <div id="head" class="phead" hidden></div>
     <div id="numbers" class="numbers" hidden></div>
@@ -629,6 +639,27 @@
       document.title = (p.display_name || "@" + p.username) + " - MemeRoll";
 
       isMine = Boolean(user && user.id === p.id);
+
+      // Your own account status: a banner when you are banned or suspended
+      const banner = $("blockbanner");
+      banner.hidden = true;
+      if (isMine) {
+        const b = await sb.from("banned_users")
+          .select("kind,expires_at").eq("user_id", p.id).maybeSingle();
+        const block = b.data;
+        if (!b.error && block) {
+          if (block.kind === "ban") {
+            banner.textContent = "Your account is banned. You cannot comment, like, " +
+              "follow or upload. Contact the admin if you think this is a mistake.";
+            banner.hidden = false;
+          } else if (block.expires_at && new Date(block.expires_at) > new Date()) {
+            banner.textContent = "Your account is suspended until " +
+              new Date(block.expires_at).toLocaleString() +
+              ". You cannot comment, like, follow or upload.";
+            banner.hidden = false;
+          }
+        }
+      }
 
       // Is this account a moderator? (the table is readable by everyone)
       const modRow = await sb.from("moderators").select("user_id")
