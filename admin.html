@@ -37,6 +37,19 @@
     }
     .gone { margin: 0; padding: 14px; color: var(--muted); }
     .addbox { margin-bottom: 8px; }
+    .acard .info a { color: var(--orange); font-weight: 600; }
+    .commentbody {
+      white-space: pre-wrap; overflow-wrap: anywhere;
+      padding: 0 12px 8px; font-size: 0.9rem;
+    }
+    .rolepill {
+      display: inline-block; padding: 1px 8px; border-radius: 999px;
+      background: rgba(255, 122, 26, 0.16); color: var(--orange);
+      font-size: 0.68rem; font-weight: 800; letter-spacing: 0.04em;
+    }
+    .postline { padding: 0 12px 8px; margin: 0; font-size: 0.8rem; color: var(--muted); }
+    .afilter { margin: 0 0 10px; }
+    .afilter select { margin-left: 6px; }
 
     /* Safe mode: a picture stays hidden until you tap Show */
     .safebox {
@@ -131,11 +144,44 @@
       <p id="repnote" class="note"></p>
       <div id="reports" class="adminlist"></div>
 
+      <h2>Comments</h2>
+      <p id="cmnote" class="note"></p>
+      <div id="comments" class="adminlist"></div>
+
+      <h2>Moderators</h2>
+      <p class="note">
+        A moderator can approve or reject uploads, delete comments and suspend
+        accounts. Only you can ban, delete posts or change who is a moderator.
+      </p>
+      <div class="form addbox">
+        <label>Username
+          <input id="modname" type="text" maxlength="20" placeholder="username"
+            autocapitalize="none" autocomplete="off">
+        </label>
+        <button id="modadd" class="btn" type="button">Make moderator</button>
+        <p id="modmsg" class="note" role="status"></p>
+      </div>
+      <p id="modnote" class="note"></p>
+      <div id="mods" class="adminlist"></div>
+
+      <h2>Staff actions</h2>
+      <p class="note">
+        Every approval, rejection, deleted comment, suspension and ban.
+        Pick a moderator to see only that person's actions.
+      </p>
+      <p class="afilter note">
+        Show
+        <select id="afilter">
+          <option value="">All staff</option>
+        </select>
+      </p>
+      <div id="actions" class="adminlist"></div>
+
       <h2>Anime requests</h2>
       <p id="reqnote" class="note"></p>
       <div id="requests" class="adminlist"></div>
 
-      <h2>Banned users</h2>
+      <h2>Blocked accounts</h2>
       <p id="bannote" class="note"></p>
       <div id="banned" class="adminlist"></div>
 
@@ -189,6 +235,12 @@
     const $ = function (id) { return document.getElementById(id); };
     const note = $("note");
     const titles = {};   // anime id -> title, for every card
+    const people = new Map(); // user id -> profile
+    const memesById = {};     // meme id -> { title, anime_id }
+    let allActions = [];      // every staff action we loaded
+    let actionFilter = "";    // "" = all staff, else one actor id
+    let lastCheck = {};       // meme id -> latest approve/reject action
+    let modRows = [];         // the moderators table
     let allTitles = [];  // every title, for the "Series" select
     let editing = null;  // the post inside the edit popup
 
@@ -209,6 +261,38 @@
         try { await run(); } finally { b.disabled = false; }
       };
       return b;
+    }
+
+    // Name of a user, from the profiles we already loaded
+    function who(id) {
+      const p = people.get(id);
+      return p ? "@" + p.username : (id ? "unknown user" : "someone");
+    }
+
+    // Load and remember profiles for these user ids
+    async function loadPeople(ids) {
+      const need = [];
+      ids.forEach(function (id) {
+        if (id && !people.has(id) && need.indexOf(id) === -1) need.push(id);
+      });
+      if (!need.length) return;
+      const res = await sb.from("profiles").select("id,username,display_name").in("id", need);
+      if (!res.error) {
+        (res.data || []).forEach(function (p) { people.set(p.id, p); });
+      }
+    }
+
+    // Load and remember post titles for these meme ids
+    async function loadMemesInfo(ids) {
+      const need = [];
+      ids.forEach(function (id) {
+        if (id && !memesById[id] && need.indexOf(id) === -1) need.push(id);
+      });
+      if (!need.length) return;
+      const res = await sb.from("memes").select("id,title,anime_id").in("id", need);
+      if (!res.error) {
+        (res.data || []).forEach(function (m) { memesById[m.id] = m; });
+      }
     }
 
     // The storage path is the part of file_url after "/memes/"
@@ -355,7 +439,15 @@
         className: "line-muted",
         textContent: "Uploaded: " + new Date(m.created_at).toLocaleString()
       }));
-      info.append(el("span", { className: "uuid", textContent: "Uploader: " + (m.uploader_id || "unknown") }));
+      info.append(el("span", { className: "line-muted", textContent: "Uploader: " + who(m.uploader_id) }));
+      info.append(el("span", { className: "uuid", textContent: m.uploader_id || "unknown" }));
+      if (lastCheck[m.id]) {
+        const a = lastCheck[m.id];
+        info.append(el("span", {
+          className: "line-muted",
+          textContent: "Checked by " + who(a.actor_id) + ": " + a.action
+        }));
+      }
       if (m.reject_reason) {
         info.append(el("span", {
           className: "line-muted",
@@ -377,7 +469,10 @@
 
       row.append(actionButton("Delete", "btn red", function () { return removeMeme(m); }));
       if (m.uploader_id) {
-        row.append(actionButton("Ban uploader", "btn grey", function () {
+        row.append(actionButton("Suspend uploader", "btn grey", function () {
+          return suspendUploader(m.uploader_id);
+        }));
+        row.append(actionButton("Ban uploader", "btn red", function () {
           return banUploader(m.uploader_id);
         }));
       }
@@ -407,7 +502,10 @@
         row.append(actionButton("Edit", "btn grey", function () { openEdit(m); return Promise.resolve(); }));
         row.append(actionButton("Delete meme", "btn red", function () { return removeMeme(m); }));
         if (m.uploader_id) {
-          row.append(actionButton("Ban uploader", "btn grey", function () {
+          row.append(actionButton("Suspend uploader", "btn grey", function () {
+            return suspendUploader(m.uploader_id);
+          }));
+          row.append(actionButton("Ban uploader", "btn red", function () {
             return banUploader(m.uploader_id);
           }));
         }
@@ -464,7 +562,11 @@
         values.reject_reason = null;
       }
 
-      const res = await sb.from("memes").update(values).eq("id", m.id);
+      const res = await sb.rpc("staff_set_meme_status", {
+        p_meme: m.id,
+        p_status: status,
+        p_reason: status === "rejected" ? values.reject_reason : null
+      });
       if (res.error) {
         alert("Could not change the status: " + res.error.message);
         return;
@@ -534,29 +636,58 @@
       await load();
     }
 
-    // Ban the uploader of a meme
+    // Ban the uploader of a meme (permanent until you remove it)
     async function banUploader(userId) {
       if (!userId) return;
-      const reason = prompt("Why are you banning this user? (only you can see this)");
+      const reason = prompt("Why are you banning " + who(userId) + "? (only staff can see this)");
       if (reason === null) return; // cancelled
-      const res = await sb.from("banned_users").insert({
-        user_id: userId,
-        reason: reason.trim().slice(0, 300) || "No reason given"
+      const res = await sb.rpc("staff_set_block", {
+        p_user: userId,
+        p_kind: "ban",
+        p_hours: null,
+        p_reason: reason.trim().slice(0, 300) || "No reason given"
       });
       if (res.error) {
-        if (res.error.code === "23505") alert("This user is already banned.");
-        else alert("Could not ban this user: " + res.error.message);
+        alert("Could not ban this user: " + res.error.message);
         return;
       }
       await load();
     }
 
-    // Remove one ban
-    async function unban(row) {
-      if (!confirm("Remove the ban for this user?")) return;
-      const res = await sb.from("banned_users").delete().eq("user_id", row.user_id);
+    // Suspend the uploader for a number of hours
+    async function suspendUploader(userId) {
+      if (!userId) return;
+      const hoursText = prompt(
+        "Suspend " + who(userId) + " for how many hours? (1 to 720)",
+        "24"
+      );
+      if (hoursText === null) return;
+      const hours = Number(hoursText);
+      if (!hours || hours < 1 || hours > 720) {
+        alert("Please write a number from 1 to 720.");
+        return;
+      }
+      const reason = prompt("Why is this account suspended? (only staff can see this)");
+      if (reason === null) return;
+      const res = await sb.rpc("staff_set_block", {
+        p_user: userId,
+        p_kind: "suspend",
+        p_hours: hours,
+        p_reason: reason.trim().slice(0, 300) || "No reason given"
+      });
       if (res.error) {
-        alert("Could not unban this user: " + res.error.message);
+        alert("Could not suspend this user: " + res.error.message);
+        return;
+      }
+      await load();
+    }
+
+    // Remove a ban or a suspension
+    async function unban(row) {
+      if (!confirm("Remove the block on " + who(row.user_id) + "?")) return;
+      const res = await sb.rpc("staff_clear_block", { p_user: row.user_id });
+      if (res.error) {
+        alert("Could not remove the block: " + res.error.message);
         return;
       }
       await load();
@@ -644,34 +775,325 @@
       }));
     }
 
-    // Banned users list
+    // Blocked accounts list (bans and suspensions)
     async function loadBanned() {
       const res = await sb.from("banned_users").select("*")
         .order("created_at", { ascending: false });
       if (res.error) {
-        $("bannote").textContent = "Could not load banned users: " + res.error.message;
+        $("bannote").textContent = "Could not load blocked accounts: " + res.error.message;
         return;
       }
       const rows = res.data || [];
-      $("bannote").textContent = rows.length ? rows.length + " banned user(s)." : "No banned users.";
+      await loadPeople(rows.map(function (b) { return b.user_id; }));
+      $("bannote").textContent = rows.length ? rows.length + " blocked account(s)." : "No blocked accounts.";
       const box = $("banned");
       if (!rows.length) { box.replaceChildren(); return; }
       box.replaceChildren.apply(box, rows.map(function (b) {
+        const suspended = b.kind === "suspend";
+        const info = el("div", { className: "info" }, [
+          el("strong", { textContent: who(b.user_id) }),
+          el("span", { className: "uuid", textContent: b.user_id })
+        ]);
+        info.append(el("span", {
+          className: "line-muted",
+          textContent: suspended ? "Suspended" : "Banned for ever"
+        }));
+        if (suspended && b.expires_at) {
+          info.append(el("span", {
+            className: "line-muted",
+            textContent: "Until: " + new Date(b.expires_at).toLocaleString()
+          }));
+        }
+        info.append(el("span", { className: "line-muted", textContent: "Reason: " + (b.reason || "none") }));
         return el("div", { className: "acard" }, [
-          el("div", { className: "info" }, [
-            el("span", { className: "uuid", textContent: b.user_id }),
-            el("span", { className: "line-muted", textContent: "Reason: " + (b.reason || "none") }),
-            el("span", {
-              className: "line-muted",
-              textContent: "Banned: " + new Date(b.created_at).toLocaleString()
-            })
-          ]),
+          info,
           el("div", { className: "row" }, [
-            actionButton("Unban", "btn", function () { return unban(b); })
+            actionButton(suspended ? "Unsuspend" : "Unban", "btn", function () { return unban(b); })
           ])
         ]);
       }));
     }
+
+    // Latest comments with a delete button
+    async function loadComments() {
+      const res = await sb.from("comments")
+        .select("id,meme_id,user_id,body,created_at")
+        .order("created_at", { ascending: false }).limit(50);
+      const box = $("comments");
+      if (res.error) {
+        $("cmnote").textContent = "Could not load comments: " + res.error.message;
+        box.replaceChildren();
+        return;
+      }
+      const rows = res.data || [];
+      await loadPeople(rows.map(function (c) { return c.user_id; }));
+      await loadMemesInfo(rows.map(function (c) { return c.meme_id; }));
+      $("cmnote").textContent = rows.length
+        ? rows.length + " latest comment(s)."
+        : "No comments yet.";
+      if (!rows.length) { box.replaceChildren(); return; }
+
+      box.replaceChildren.apply(box, rows.map(function (c) {
+        const m = memesById[c.meme_id];
+        const post = m
+          ? el("a", {
+              href: "anime.html?id=" + m.anime_id,
+              textContent: m.title || "this post"
+            })
+          : document.createTextNode("a removed post");
+
+        return el("div", { className: "acard" }, [
+          el("div", { className: "info" }, [
+            el("strong", { textContent: who(c.user_id) }),
+            el("span", {
+              className: "line-muted",
+              textContent: new Date(c.created_at).toLocaleString()
+            })
+          ]),
+          el("p", { className: "commentbody", textContent: c.body }),
+          el("p", { className: "postline" }, [document.createTextNode("On "), post]),
+          el("div", { className: "row" }, [
+            actionButton("Delete comment", "btn red", function () {
+              return deleteComment(c);
+            })
+          ])
+        ]);
+      }));
+    }
+
+    async function deleteComment(c) {
+      if (!confirm("Delete this comment for ever?")) return;
+      const res = await sb.from("comments").delete().eq("id", c.id);
+      if (res.error) {
+        alert("Could not delete the comment: " + res.error.message);
+        return;
+      }
+      await loadComments();
+      await loadActions();
+    }
+
+    // The moderators list
+    async function loadMods() {
+      const res = await sb.from("moderators")
+        .select("user_id,added_by,created_at").order("created_at", { ascending: true });
+      const box = $("mods");
+      if (res.error) {
+        $("modnote").textContent = "Could not load moderators: " + res.error.message;
+        box.replaceChildren();
+        return;
+      }
+      modRows = res.data || [];
+      await loadPeople(
+        modRows.map(function (m) { return m.user_id; })
+          .concat(modRows.map(function (m) { return m.added_by; }))
+      );
+      $("modnote").textContent = modRows.length
+        ? modRows.length + " moderator(s)."
+        : "No moderators yet.";
+      fillActionFilter();
+
+      if (!modRows.length) { box.replaceChildren(); return; }
+
+      box.replaceChildren.apply(box, modRows.map(function (m) {
+        const p = people.get(m.user_id);
+        const name = p
+          ? el("a", {
+              href: "profile.html?u=" + encodeURIComponent(p.username),
+              textContent: "@" + p.username
+            })
+          : el("span", { textContent: "unknown user" });
+
+        const info = el("div", { className: "info" }, [
+          el("strong", {}, [name, document.createTextNode(" "),
+            el("span", { className: "rolepill", textContent: "MOD" })]),
+          el("span", {
+            className: "line-muted",
+            textContent: "Added by " + (m.added_by ? who(m.added_by) : "the admin") +
+              " \u00B7 " + new Date(m.created_at).toLocaleString()
+          })
+        ]);
+
+        return el("div", { className: "acard" }, [
+          info,
+          el("div", { className: "row" }, [
+            actionButton("View actions", "btn grey", function () {
+              actionFilter = m.user_id;
+              $("afilter").value = m.user_id;
+              renderActions();
+              $("actions").scrollIntoView({ behavior: "smooth", block: "start" });
+              return Promise.resolve();
+            }),
+            actionButton("Remove mod", "btn red", function () {
+              return removeMod(m);
+            })
+          ])
+        ]);
+      }));
+    }
+
+    async function removeMod(m) {
+      if (!confirm("Remove " + who(m.user_id) + " as a moderator?")) return;
+      const res = await sb.rpc("admin_set_mod", { p_user: m.user_id, p_make: false });
+      if (res.error) {
+        alert("Could not remove this moderator: " + res.error.message);
+        return;
+      }
+      await loadMods();
+      await loadActions();
+    }
+
+    // The action log: every approve, reject, delete, suspend and ban
+    async function loadActions() {
+      const res = await sb.from("moderation_actions").select("*")
+        .order("created_at", { ascending: false }).limit(300);
+      const box = $("actions");
+      if (res.error) {
+        box.replaceChildren(el("p", {
+          className: "note",
+          textContent: "Could not load staff actions: " + res.error.message
+        }));
+        return;
+      }
+      allActions = res.data || [];
+      await loadPeople(
+        allActions.map(function (a) { return a.actor_id; })
+          .concat(allActions.map(function (a) { return a.target_user; }))
+      );
+      await loadMemesInfo(allActions.map(function (a) { return a.meme_id; }));
+
+      // The newest approve/reject for every post (the list is newest first)
+      lastCheck = {};
+      allActions.forEach(function (a) {
+        if ((a.action === "approve" || a.action === "reject") &&
+            a.meme_id && !lastCheck[a.meme_id]) {
+          lastCheck[a.meme_id] = a;
+        }
+      });
+
+      fillActionFilter();
+      renderActions();
+    }
+
+    function fillActionFilter() {
+      const sel = $("afilter");
+      if (!sel) return;
+      const nodes = [el("option", { value: "", textContent: "All staff" })];
+      modRows.forEach(function (m) {
+        const p = people.get(m.user_id);
+        nodes.push(el("option", {
+          value: m.user_id,
+          textContent: p ? "@" + p.username : "unknown mod"
+        }));
+      });
+      sel.replaceChildren.apply(sel, nodes);
+      if (actionFilter && modRows.some(function (m) { return m.user_id === actionFilter; })) {
+        sel.value = actionFilter;
+      } else {
+        actionFilter = "";
+        sel.value = "";
+      }
+    }
+
+    function renderActions() {
+      const box = $("actions");
+      const rows = actionFilter
+        ? allActions.filter(function (a) { return a.actor_id === actionFilter; })
+        : allActions;
+
+      const LABEL = {
+        comment_delete: "Deleted a comment",
+        suspend: "Suspended an account",
+        ban: "Banned an account",
+        unban: "Removed a ban",
+        unsuspend: "Removed a suspension",
+        approve: "Approved a post",
+        reject: "Rejected a post",
+        mod_add: "Made a moderator",
+        mod_remove: "Removed a moderator"
+      };
+
+      if (!rows.length) {
+        box.replaceChildren(el("p", { className: "note", textContent: "No actions yet." }));
+        return;
+      }
+
+      box.replaceChildren.apply(box, rows.slice(0, 120).map(function (a) {
+        const info = el("div", { className: "info" }, [
+          el("strong", { textContent: LABEL[a.action] || a.action }),
+          el("span", { className: "line-muted", textContent: "By " + who(a.actor_id) })
+        ]);
+        if (a.target_user) {
+          info.append(el("span", {
+            className: "line-muted",
+            textContent: "Account: " + who(a.target_user)
+          }));
+        }
+        if (a.meme_id && memesById[a.meme_id]) {
+          info.append(el("span", {
+            className: "line-muted",
+            textContent: "Post: " + (memesById[a.meme_id].title || "Untitled")
+          }));
+        }
+        if (a.details) {
+          info.append(el("span", { className: "line-muted", textContent: "Comment: " + a.details }));
+        }
+        if (a.reason) {
+          info.append(el("span", { className: "line-muted", textContent: "Reason: " + a.reason }));
+        }
+        if (a.expires_at) {
+          info.append(el("span", {
+            className: "line-muted",
+            textContent: "Until: " + new Date(a.expires_at).toLocaleString()
+          }));
+        }
+        info.append(el("span", {
+          className: "uuid",
+          textContent: new Date(a.created_at).toLocaleString()
+        }));
+        return el("div", { className: "acard" }, [info]);
+      }));
+    }
+
+    // Add a moderator by username
+    $("modadd").onclick = async function () {
+      const name = $("modname").value.trim().toLowerCase();
+      const msg = $("modmsg");
+      if (!name) { msg.textContent = "Please write a username."; return; }
+      if (name === (people.get(user.id) || {}).username) {
+        msg.textContent = "You are already the admin.";
+        return;
+      }
+
+      this.disabled = true;
+      msg.textContent = "Looking for @" + name + "...";
+      const p = await sb.from("profiles").select("id,username").eq("username", name).maybeSingle();
+      if (p.error) {
+        this.disabled = false;
+        msg.textContent = "Could not search: " + p.error.message;
+        return;
+      }
+      if (!p.data) {
+        this.disabled = false;
+        msg.textContent = "No account found for @" + name + ".";
+        return;
+      }
+
+      const res = await sb.rpc("admin_set_mod", { p_user: p.data.id, p_make: true });
+      this.disabled = false;
+      if (res.error) {
+        msg.textContent = "Could not add: " + res.error.message;
+        return;
+      }
+      $("modname").value = "";
+      msg.textContent = "@" + name + " is now a moderator.";
+      await loadMods();
+      await loadActions();
+    };
+
+    $("afilter").onchange = function () {
+      actionFilter = this.value;
+      renderActions();
+    };
 
     // Post lists: pending, approved, rejected
     async function loadMemes() {
@@ -688,6 +1110,11 @@
       const pending = res[0].data || [];
       const approved = res[1].data || [];
       const rejected = res[2].data || [];
+      const all = pending.concat(approved, rejected);
+      await loadPeople(all.map(function (m) { return m.uploader_id; }));
+      all.forEach(function (m) {
+        memesById[m.id] = { id: m.id, title: m.title, anime_id: m.anime_id };
+      });
       fill("pending", pending, "pending");
       fill("approved", approved, "other");
       fill("rejected", rejected, "other");
@@ -705,7 +1132,12 @@
 
     // Reload every section
     async function load() {
-      await Promise.all([loadTakedowns(), loadReports(), loadRequests(), loadBanned(), loadMemes()]);
+      await loadMods();
+      await loadActions();
+      await Promise.all([
+        loadTakedowns(), loadReports(), loadComments(), loadRequests(),
+        loadBanned(), loadMemes()
+      ]);
     }
 
     // First load: anime titles, then the lists
@@ -766,4 +1198,4 @@
     }
   </script>
 </body>
-  </html>
+</html>
