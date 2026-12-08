@@ -81,6 +81,33 @@
     .cap .why { color: #ff8b7a; display: block; margin-top: 4px; }
     #saved { margin: 0 0 12px; }
 
+    /* My comments: hidden until the small button is tapped */
+    .mycomments { margin: 0 0 20px; border-top: 1px solid var(--line); padding-top: 12px; }
+    .mclist { display: grid; gap: 10px; }
+    .mccard {
+      display: flex; gap: 10px; padding: 10px;
+      background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    }
+    .mcthumb {
+      width: 56px; height: 56px; flex: 0 0 56px;
+      border-radius: 8px; overflow: hidden; background: #000;
+      display: grid; place-items: center; color: var(--muted); font-weight: 700;
+    }
+    .mcthumb img, .mcthumb video { width: 100%; height: 100%; object-fit: cover; }
+    .mcbody { min-width: 0; flex: 1 1 auto; }
+    .mcmeta { font-size: 0.75rem; color: var(--muted); }
+    .mcbody p {
+      margin: 3px 0 0; font-size: 0.9rem; line-height: 1.35;
+      white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+    .mcpost { font-size: 0.78rem; margin: 5px 0 0; }
+    .mcpost a { color: var(--orange); font-weight: 600; }
+    .mcbadge {
+      display: inline-block; margin-left: 6px; padding: 1px 6px;
+      border-radius: 999px; background: var(--line); color: var(--muted);
+      font-size: 0.64rem; font-weight: 700; text-transform: uppercase;
+    }
+
     /* Edit profile popup */
     .pbox {
       width: min(94vw, 460px); max-height: 88vh; padding: 16px;
@@ -113,6 +140,11 @@
     <div id="numbers" class="numbers" hidden></div>
     <p id="bio" class="bio" hidden></p>
     <div id="acts" class="pacts" hidden></div>
+
+    <div id="mycomments" class="mycomments" hidden>
+      <p id="mcload" class="note"></p>
+      <div id="mclist" class="mclist"></div>
+    </div>
 
     <p id="saved" class="note" hidden></p>
     <div id="grid" class="pgrid"></div>
@@ -682,7 +714,13 @@
       if (user && user.id === p.id) {
         const editBtn = el("button", { type: "button", className: "btn", textContent: "Edit profile" });
         editBtn.onclick = openEditor;
-        acts.replaceChildren(editBtn);
+
+        const commentsBtn = el("button", {
+          type: "button", className: "btn grey", textContent: "My comments"
+        });
+        commentsBtn.onclick = toggleMyComments;
+
+        acts.replaceChildren(editBtn, commentsBtn);
         acts.hidden = false;
       } else {
         // Is this profile already followed?
@@ -735,6 +773,80 @@
       }
 
       note.hidden = true;
+    }
+
+    // ---- My comments --------------------------------------------------------
+
+    // Small button above: show or hide the list of your own comments
+    async function toggleMyComments() {
+      const box = $("mycomments");
+      if (!box.hidden) { box.hidden = true; return; }
+      box.hidden = false;
+      $("mcload").textContent = "Loading your comments...";
+      $("mclist").replaceChildren();
+
+      const res = await sb.from("comments")
+        .select("id,meme_id,body,parent_id,created_at")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false }).limit(50);
+
+      if (res.error) {
+        $("mcload").textContent = "Could not load your comments: " + res.error.message;
+        return;
+      }
+      const rows = res.data || [];
+      if (!rows.length) {
+        $("mcload").textContent = "No comments yet.";
+        return;
+      }
+
+      // Titles and pictures of the posts you commented on
+      const ids = [];
+      rows.forEach(function (c) {
+        if (ids.indexOf(c.meme_id) === -1) ids.push(c.meme_id);
+      });
+      const memes = {};
+      if (ids.length) {
+        const mr = await sb.from("memes")
+          .select("id,anime_id,title,file_url,file_type").in("id", ids);
+        if (!mr.error) {
+          (mr.data || []).forEach(function (m) { memes[m.id] = m; });
+        }
+      }
+
+      $("mcload").textContent = "";
+      $("mclist").replaceChildren.apply($("mclist"), rows.map(function (c) {
+        const m = memes[c.meme_id];
+        let thumb;
+        if (m && m.file_type === "video") {
+          thumb = el("video", { src: m.file_url, muted: true, playsInline: true, preload: "metadata" });
+        } else if (m) {
+          thumb = el("img", { src: m.file_url, alt: "", loading: "lazy" });
+        } else {
+          thumb = document.createTextNode("?");
+        }
+
+        const meta = el("div", { className: "mcmeta" }, [
+          el("span", { textContent: new Date(c.created_at).toLocaleString() })
+        ]);
+        if (c.parent_id) meta.append(el("span", { className: "mcbadge", textContent: "Reply" }));
+
+        const post = m
+          ? el("a", {
+              href: "anime.html?id=" + m.anime_id,
+              textContent: m.title || "this post"
+            })
+          : document.createTextNode("a removed post");
+
+        return el("div", { className: "mccard" }, [
+          el("div", { className: "mcthumb" }, [thumb]),
+          el("div", { className: "mcbody" }, [
+            meta,
+            el("p", { textContent: c.body }),
+            el("p", { className: "mcpost" }, [document.createTextNode("On "), post])
+          ])
+        ]);
+      }));
     }
 
     // ---- Staff tools on a profile -------------------------------------------
