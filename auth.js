@@ -38,6 +38,7 @@ export async function initNav() {
   const out = el("a", { href: "#", textContent: "Log out" });
   out.onclick = async function (e) {
     e.preventDefault();
+    if (!confirm("Log out of MemeRoll?")) return;
     await sb.auth.signOut();
     location.reload();
   };
@@ -83,4 +84,4 @@ export async function initNav() {
   } catch (e) {
     // no number, no problem
   }
-      }
+}
