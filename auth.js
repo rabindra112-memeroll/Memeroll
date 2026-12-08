@@ -16,9 +16,16 @@ export async function isAdmin() {
   return !error && data === true;
 }
 
+// True when this user is in the moderators table
+export async function isMod(userId) {
+  if (!userId) return false;
+  const { data, error } = await sb.rpc("is_mod", { p_user: userId });
+  return !error && data === true;
+}
+
 // Fills the top-right menu:
 // guests see Contact + Log in,
-// members see the bell + Admin + Upload + People + Profile + Contact + Log out
+// members see the bell + Admin or Mod + Upload + People + Profile + Contact + Log out
 export async function initNav() {
   const nav = document.getElementById("nav");
   if (!nav) return;
@@ -46,6 +53,9 @@ export async function initNav() {
   const links = [bell];
   if (await isAdmin()) {
     links.push(el("a", { href: "admin.html", textContent: "Admin" }));
+  } else if (await isMod(user.id)) {
+    // A moderator sees only the Mod panel, not the full Admin panel
+    links.push(el("a", { href: "mod.html", textContent: "Mod" }));
   }
   links.push(el("a", { href: "upload.html", textContent: "Upload" }));
   // Find people: search accounts and follow them
