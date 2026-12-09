@@ -1,8 +1,0 @@
-[{
-  "relation": ["delegate_permission/common.handle_all_urls"],
-  "target": {
-    "namespace": "android_app",
-    "package_name": "com.rabindra112.memeroll",
-    "sha256_cert_fingerprints": ["57:A3:C4:52:50:6F:3F:25:E0:2D:1C:F6:BE:D2:E9:ED:5F:BC:7A:B2:2B:45:5E:89:35:BC:5A:DD:95:EA:BB:B6"]
-  }
-}]
