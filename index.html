@@ -99,6 +99,23 @@
     #posthits { margin: 0 0 18px; }
     #posthits h2 { font-size: 1rem; margin: 0 0 10px; }
     #posthits h2 span { color: var(--muted); font-weight: 500; font-size: 0.85rem; }
+
+    /* App download banner on the home page */
+    .appget {
+      display: flex; align-items: center; gap: 10px;
+      margin: 0 0 14px; padding: 10px 12px;
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 12px; color: var(--text);
+    }
+    .appget img { width: 42px; height: 42px; border-radius: 10px; flex: 0 0 42px; }
+    .appgettext { display: grid; min-width: 0; flex: 1 1 auto; }
+    .appgettext b { font-size: 0.9rem; line-height: 1.2; }
+    .appgettext small { color: var(--muted); font-size: 0.75rem; margin-top: 2px; }
+    .appgetbtn {
+      flex: 0 0 auto; background: var(--orange); color: #1a0e03;
+      font-size: 0.78rem; font-weight: 800; padding: 7px 10px;
+      border-radius: 8px; white-space: nowrap;
+    }
   </style>
 </head>
 <body>
@@ -110,6 +127,15 @@
 
   <main>
     <p id="note" class="note">Loading...</p>
+
+    <a class="appget" href="https://github.com/rabindra112-memeroll/Memeroll/releases/latest/download/MemeRoll.apk">
+      <img src="icon-192.png" alt="MemeRoll app icon" width="42" height="42">
+      <span class="appgettext">
+        <b>MemeRoll for Android</b>
+        <small>Download the APK &middot; Free</small>
+      </span>
+      <span class="appgetbtn">Download</span>
+    </a>
 
     <!-- Tab bar: only one section is visible at a time -->
     <div id="tabs" class="tabs" hidden>
