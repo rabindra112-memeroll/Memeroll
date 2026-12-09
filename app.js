@@ -1,11 +1,10 @@
-// MemeRoll - shared code (har page isse use karta hai)
+// MemeRoll - shared code (used by every page)
 
-// Ye dono cheezein PUBLIC hoti hain, inhe chhupane ki zaroorat nahi.
-// Kabhi bhi yahan "secret" ya "service_role" key mat daalna.
+// These two values are PUBLIC. Never put a secret or service_role key here.
 const SUPABASE_URL = "https://mlmimjxalpxjvrgksnzj.supabase.co";
 const SUPABASE_KEY = "sb_publishable_5I3QmqVp_WTcHdh_xVitbw_5Kwi6AUo";
 
-// Database se data mangwane wala chhota helper
+// Small helper to fetch data from the database
 async function db(path) {
   const res = await fetch(SUPABASE_URL + "/rest/v1/" + path, {
     headers: { apikey: SUPABASE_KEY }
@@ -14,21 +13,21 @@ async function db(path) {
   return res.json();
 }
 
-// Naya HTML element banane ka helper (text ko text hi rakhta hai, isliye safe)
+// Helper to create one HTML element (text stays text, so it is safe)
 function el(tag, props, children) {
   const node = Object.assign(document.createElement(tag), props || {});
   (children || []).forEach(function (c) { node.append(c); });
   return node;
 }
 
-// Download link: Supabase ko bolta hai ki file ko "save" karo, kholo mat
+// Download link: ask Supabase to save the file, not open it
 function downloadUrl(meme) {
   const clean = meme.file_url.split("?")[0];
   const ext = clean.split(".").pop();
   return clean + "?download=memeroll-" + meme.id + "." + ext;
 }
 
-// Har page ke neeche footer: About · Terms · Privacy · Contact
+// Footer on every page: About · Terms · Privacy · Download App · Contact
 function addFooter() {
   if (document.querySelector("footer.sitefoot")) return;
   const foot = document.createElement("footer");
@@ -37,6 +36,7 @@ function addFooter() {
     ["about.html", "About"],
     ["terms.html", "Terms"],
     ["privacy.html", "Privacy"],
+    ["https://github.com/rabindra112-memeroll/Memeroll/releases/latest/download/MemeRoll.apk", "Download App"],
     ["contact.html", "Contact"]
   ];
   links.forEach(function (pair, i) {
@@ -46,7 +46,7 @@ function addFooter() {
   document.body.append(foot);
 }
 
-// Page load hone par ek hi baar footer lagao
+// Add the footer once when the page loads
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", addFooter);
 } else {
