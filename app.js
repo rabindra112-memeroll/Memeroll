@@ -51,4 +51,13 @@ if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", addFooter);
 } else {
   addFooter();
-     }
+}
+
+// Register the service worker (makes the site installable as an app)
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("sw.js").catch(function () {
+      // no service worker, no problem
+    });
+  });
+}
