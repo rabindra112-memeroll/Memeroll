@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reset password - MemeRoll</title>
+  <meta name="theme-color" content="#16120f">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="index.html">MemeRoll</a>
+  </header>
+
+  <main class="narrow">
+    <h1>Reset password</h1>
+    <p class="note">Enter the email of your MemeRoll account. We will send a reset link.</p>
+
+    <form id="form" class="form">
+      <label>Email
+        <input id="email" type="email" required autocomplete="email">
+      </label>
+      <button id="go" class="btn" type="submit">Send reset link</button>
+      <p id="msg" class="note" role="status"></p>
+    </form>
+
+    <p class="note"><a href="login.html" style="color:var(--orange)">Back to log in</a></p>
+  </main>
+
+  <script src="app.js"></script>
+  <script type="module">
+    import { sb } from "./auth.js";
+
+    const $ = function (id) { return document.getElementById(id); };
+
+    $("form").onsubmit = async function (e) {
+      e.preventDefault();
+      const email = $("email").value.trim();
+      const redirectTo = new URL("reset.html", location.href).href;
+
+      $("go").disabled = true;
+      $("msg").textContent = "Sending...";
+
+      const res = await sb.auth.resetPasswordForEmail(email, { redirectTo: redirectTo });
+      $("go").disabled = false;
+
+      if (res.error) {
+        if (/rate limit/i.test(res.error.message)) {
+          $("msg").textContent = "Too many emails sent. Please try again after an hour.";
+        } else {
+          $("msg").textContent = "Could not send the email: " + res.error.message;
+        }
+        return;
+      }
+
+      $("msg").textContent =
+        "If an account exists for this email, a reset link has been sent. Check your inbox and spam folder.";
+      $("form").reset();
+    };
+  </script>
+</body>
+</html>

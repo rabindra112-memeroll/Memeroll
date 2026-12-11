@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Choose a new password - MemeRoll</title>
+  <meta name="theme-color" content="#16120f">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="logo" href="index.html">MemeRoll</a>
+  </header>
+
+  <main class="narrow">
+    <h1>Choose a new password</h1>
+    <p id="who" class="note"></p>
+
+    <form id="form" class="form" hidden>
+      <label>New password (at least 8 characters)
+        <input id="pass" type="password" required minlength="8" autocomplete="new-password">
+      </label>
+      <label>Confirm new password
+        <input id="pass2" type="password" required minlength="8" autocomplete="new-password">
+      </label>
+      <button id="go" class="btn" type="submit">Update password</button>
+      <p id="msg" class="note" role="status"></p>
+    </form>
+
+    <p id="bad" class="note" hidden>
+      This reset link is invalid or has expired.
+      <a href="forgot.html" style="color:var(--orange)">Request a new link</a>.
+    </p>
+  </main>
+
+  <script src="app.js"></script>
+  <script type="module">
+    import { sb, getUser } from "./auth.js";
+
+    const $ = function (id) { return document.getElementById(id); };
+    let user = await getUser();
+
+    // Supabase puts the recovery tokens in the URL. The client reads them
+    // automatically, but give it a moment on slower phones.
+    if (!user) {
+      await new Promise(function (resolve) { setTimeout(resolve, 800); });
+      user = await getUser();
+    }
+
+    if (!user) {
+      $("bad").hidden = false;
+    } else {
+      $("who").textContent = "Signed in as " + (user.email || "your account") + ".";
+      $("form").hidden = false;
+    }
+
+    $("form").onsubmit = async function (e) {
+      e.preventDefault();
+      const pass = $("pass").value;
+      const pass2 = $("pass2").value;
+
+      if (pass.length < 8) {
+        $("msg").textContent = "Please use at least 8 characters.";
+        return;
+      }
+      if (pass !== pass2) {
+        $("msg").textContent = "The two passwords do not match.";
+        return;
+      }
+
+      $("go").disabled = true;
+      $("msg").textContent = "Saving...";
+
+      const res = await sb.auth.updateUser({ password: pass });
+      $("go").disabled = false;
+
+      if (res.error) {
+        $("msg").textContent = "Could not change the password: " + res.error.message;
+        return;
+      }
+
+      $("msg").textContent = "Password updated. Redirecting to log in...";
+      $("form").reset();
+      await sb.auth.signOut();
+      setTimeout(function () { location.replace("login.html"); }, 1200);
+    };
+  </script>
+</body>
+</html>

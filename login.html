@@ -24,6 +24,11 @@
       <button id="go" class="btn" type="submit">Log in</button>
       <p id="msg" class="note" role="status"></p>
     </form>
+
+    <p id="forgotwrap" class="note">
+      <a href="forgot.html" style="color:var(--orange)">Forgot password?</a>
+    </p>
+
     <p class="note"><span id="switchtext">New here?</span> <a id="switch" href="#" style="color:var(--orange)">Create an account</a></p>
   </main>
 
@@ -50,6 +55,7 @@
       $("switch").textContent = signup ? "Log in" : "Create an account";
       $("pass").autocomplete = signup ? "new-password" : "current-password";
       $("msg").textContent = "";
+      $("forgotwrap").hidden = signup;
     };
 
     $("form").onsubmit = async function (e) {
