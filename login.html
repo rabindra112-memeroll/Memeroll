@@ -29,6 +29,10 @@
       <a href="forgot.html" style="color:var(--orange)">Forgot password?</a>
     </p>
 
+    <p id="resendwrap" class="note" hidden>
+      <a href="#" id="resend" style="color:var(--orange)">Resend confirmation email</a>
+    </p>
+
     <p class="note"><span id="switchtext">New here?</span> <a id="switch" href="#" style="color:var(--orange)">Create an account</a></p>
   </main>
 
@@ -56,6 +60,7 @@
       $("pass").autocomplete = signup ? "new-password" : "current-password";
       $("msg").textContent = "";
       $("forgotwrap").hidden = signup;
+      $("resendwrap").hidden = true;
     };
 
     $("form").onsubmit = async function (e) {
@@ -69,6 +74,7 @@
       if (res.error) {
         if (/email not confirmed/i.test(res.error.message)) {
           $("msg").textContent = "Please confirm your email first. Check your inbox for the link.";
+          $("resendwrap").hidden = false;
         } else if (/rate limit/i.test(res.error.message)) {
           $("msg").textContent = "Too many emails sent. Please try again after an hour.";
         } else {
@@ -84,6 +90,32 @@
         return;
       }
       location.replace(next);
+    };
+
+    $("resend").onclick = async function (e) {
+      e.preventDefault();
+      const email = $("email").value.trim();
+      if (!email) {
+        $("msg").textContent = "Write your email first.";
+        return;
+      }
+
+      this.textContent = "Sending...";
+      const res = await sb.auth.resend({
+        type: "signup",
+        email: email,
+        options: { emailRedirectTo: new URL("login.html", location.href).href }
+      });
+      this.textContent = "Resend confirmation email";
+
+      if (res.error) {
+        $("msg").textContent = /rate limit/i.test(res.error.message)
+          ? "Too many emails sent. Please try again after an hour."
+          : "Could not resend: " + res.error.message;
+        return;
+      }
+      $("msg").textContent = "Confirmation email sent. Check your inbox and spam folder.";
+      $("resendwrap").hidden = true;
     };
   </script>
 </body>

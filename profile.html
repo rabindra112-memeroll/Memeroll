@@ -250,6 +250,27 @@
     </div>
   </dialog>
 
+  <!-- Change password: for accounts that log in with email -->
+  <dialog id="pwbox" class="pbox">
+    <h2>Change password</h2>
+    <form id="pwform" class="form">
+      <label>Current password
+        <input id="pwold" type="password" required autocomplete="current-password">
+      </label>
+      <label>New password (at least 8 characters)
+        <input id="pwnew" type="password" required minlength="8" autocomplete="new-password">
+      </label>
+      <label>Confirm new password
+        <input id="pwnew2" type="password" required minlength="8" autocomplete="new-password">
+      </label>
+      <p id="pwmsg" class="note" role="status"></p>
+      <div class="dlgrow">
+        <button id="pwcancel" class="btn grey" type="button">Cancel</button>
+        <button id="pwsave" class="btn" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="app.js"></script>
   <script type="module">
     import { sb, getUser, isAdmin, isMod, initNav } from "./auth.js";
@@ -751,7 +772,20 @@
         });
         commentsBtn.onclick = toggleMyComments;
 
-        acts.replaceChildren(editBtn, commentsBtn);
+        // Google-only accounts have no password to change
+        const providers = (user.app_metadata && user.app_metadata.providers) || [];
+        const hasEmail = providers.indexOf("email") !== -1 || providers.length === 0;
+
+        const buttons = [editBtn, commentsBtn];
+        if (hasEmail) {
+          const pwBtn = el("button", {
+            type: "button", className: "btn grey", textContent: "Password"
+          });
+          pwBtn.onclick = openPassword;
+          buttons.push(pwBtn);
+        }
+
+        acts.replaceChildren.apply(acts, buttons);
         acts.hidden = false;
       } else {
         // Is this profile already followed?
@@ -805,6 +839,64 @@
 
       note.hidden = true;
     }
+
+    // ---- Change password ----------------------------------------------------
+
+    function openPassword() {
+      $("pwold").value = "";
+      $("pwnew").value = "";
+      $("pwnew2").value = "";
+      $("pwmsg").textContent = "";
+      $("pwbox").showModal();
+    }
+
+    $("pwcancel").onclick = function () { $("pwbox").close(); };
+
+    $("pwform").onsubmit = async function (e) {
+      e.preventDefault();
+      if (!user || !user.email) return;
+
+      const oldPass = $("pwold").value;
+      const newPass = $("pwnew").value;
+      const again = $("pwnew2").value;
+
+      if (newPass.length < 8) {
+        $("pwmsg").textContent = "Please use at least 8 characters.";
+        return;
+      }
+      if (newPass !== again) {
+        $("pwmsg").textContent = "The two new passwords do not match.";
+        return;
+      }
+
+      $("pwsave").disabled = true;
+      $("pwmsg").textContent = "Checking...";
+
+      // Verify the current password before changing it
+      const check = await sb.auth.signInWithPassword({
+        email: user.email,
+        password: oldPass
+      });
+
+      if (check.error) {
+        $("pwsave").disabled = false;
+        $("pwmsg").textContent = "The current password is wrong. If you signed up with Google, use Google login.";
+        return;
+      }
+
+      $("pwmsg").textContent = "Saving...";
+      const upd = await sb.auth.updateUser({ password: newPass });
+      $("pwsave").disabled = false;
+
+      if (upd.error) {
+        $("pwmsg").textContent = "Could not change the password: " + upd.error.message;
+        return;
+      }
+
+      $("pwform").reset();
+      $("pwbox").close();
+      alert("Password changed.");
+    };
 
     // ---- My comments --------------------------------------------------------
 
