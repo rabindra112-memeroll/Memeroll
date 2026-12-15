@@ -1,0 +1,22 @@
+name: Discord release notify
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send release to Discord
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_MEMEROLL }}
+          NAME: ${{ github.event.release.name }}
+          TAG: ${{ github.event.release.tag_name }}
+          BODY: ${{ github.event.release.body }}
+          URL: ${{ github.event.release.html_url }}
+        run: |
+          printf '%s' "$BODY" > body.txt
+          jq -n --arg title "${NAME:-$TAG}" --rawfile body body.txt --arg url "$URL" --arg tag "$TAG" \
+            '{username:"MemeRoll",allowed_mentions:{parse:[]},embeds:[{title:($title[0:250]),url:$url,description:(if ($body|length)>0 then ($body[0:1500]) else "A new MemeRoll release is out." end),color:5793266,footer:{text:("MemeRoll " + $tag)}}]}' > payload.json
+          curl -sS -f -X POST "$WEBHOOK" -H "content-type: application/json" -d @payload.json
